@@ -20,13 +20,13 @@ android {
         // 25: Fire Stick 4K 1st gen (Fire OS 6 = Android 7.1) said "problem parsing the package" at 26 (#30).
         minSdk = 25
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
 
     // Release key, kept outside the repo: ~/.config/goat-iptv/keystore.properties (storeFile, storePassword, keyAlias,
     // keyPassword), or the file named by the GOAT_KEYSTORE_PROPERTIES environment variable. Without it, release builds
-    // are signed with the debug key so anyone can build; those can't update an install signed with the release key.
+    // are intentionally unsigned; the release workflow requires the permanent GOAT signing key.
     val keystoreProps = File(System.getenv("GOAT_KEYSTORE_PROPERTIES")
         ?: "${System.getProperty("user.home")}/.config/goat-iptv/keystore.properties")
     val releaseKey = if (keystoreProps.isFile) Properties().apply { keystoreProps.inputStream().use(::load) } else null
@@ -36,6 +36,7 @@ android {
             storePassword = releaseKey.getProperty("storePassword")
             keyAlias = releaseKey.getProperty("keyAlias")
             keyPassword = releaseKey.getProperty("keyPassword")
+            storeType = releaseKey.getProperty("storeType", "PKCS12")
         }
     }
 
@@ -44,7 +45,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

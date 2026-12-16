@@ -82,7 +82,7 @@ private fun VersionRow(first: Modifier) {
     val u = update
     val msgCheckFailed = stringResource(R.string.set_b_check_failed)
     val msgLatest = stringResource(R.string.set_b_latest)
-    SettingRow(stringResource(R.string.set_b_version), result ?: if (u != null) stringResource(R.string.set_b_version_available, u.version) else "GOAT updates not configured",
+    SettingRow(stringResource(R.string.set_b_version), result ?: if (u != null) stringResource(R.string.set_b_version_available, u.version) else stringResource(R.string.set_b_version_check),
         BuildConfig.VERSION_NAME, first, busy = checking) {
         if (u != null) updater.prompt.value = true
         else if (!checking) scope.launch {

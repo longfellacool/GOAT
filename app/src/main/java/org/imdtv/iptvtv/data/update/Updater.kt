@@ -6,6 +6,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.datastore.core.DataStore
@@ -27,16 +29,21 @@ import org.imdtv.iptvtv.BuildConfig
 import org.imdtv.iptvtv.IptvApp
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
-private const val RELEASES = "" // Configure GOAT GitHub releases before enabling updates.
-private const val APK_NAME = "GOAT-v1.0.0.apk"
+private const val RELEASES = "https://api.github.com/repos/longfellacool/GOAT/releases"
+private const val APK_NAME = "GOAT.apk"
+private const val DOWNLOAD_BASE = "https://github.com/longfellacool/GOAT/releases/download/"
+private val STABLE_TAG = Regex("""v[0-9]+\.[0-9]+\.[0-9]+""")
+private val SHA256 = Regex("""sha256:[0-9a-fA-F]{64}""")
+private const val MAX_APK_BYTES = 200L * 1024 * 1024
 private const val CHECK_EVERY_MS = 60 * 60 * 1000L
 private const val LATER_MS = 24 * 60 * 60 * 1000L
 
-@Serializable private data class GhAsset(val name: String, @SerialName("browser_download_url") val url: String)
+@Serializable private data class GhAsset(val name: String, @SerialName("browser_download_url") val url: String, val size: Long = 0, val digest: String? = null)
 @Serializable private data class GhRelease(@SerialName("tag_name") val tag: String, val body: String? = null, val assets: List<GhAsset> = emptyList())
 
-data class Update(val version: String, val apkUrl: String)
+data class Update(val version: String, val apkUrl: String, val size: Long, val digest: String)
 
 /** True when release tag [tag] ("v0.2.0") is a newer version than [current] ("0.1.0"). */
 fun isNewer(tag: String, current: String): Boolean {
@@ -50,7 +57,7 @@ fun isNewer(tag: String, current: String): Boolean {
 }
 
 /**
- * One-click updates from GitHub Releases: the latest release's imd-tv.apk goes to Android's installer, which asks
+ * One-click updates from GitHub Releases: the latest release's GOAT.apk goes to Android's installer, which asks
  * the user to confirm (and, the first time, to allow installs from GOAT). Releases must keep the same signing key.
  */
 class Updater(private val context: Context, private val http: OkHttpClient, private val json: Json, private val prefs: DataStore<Preferences>) {
@@ -74,7 +81,6 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
 
     /** After an update (not a fresh install), fetches this version's release notes once. Offline: tries next launch. */
     suspend fun checkWhatsNew() = withContext(Dispatchers.IO) {
-        if (RELEASES.isBlank()) return@withContext
         val v = BuildConfig.VERSION_NAME
         if (prefs.data.first()[notesSeen] == v) return@withContext
         val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -94,19 +100,24 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
 
     /** Asks GitHub for the latest release; [manual] ignores the 1-hour spacing and "Later". Returns false on failure. */
     suspend fun check(manual: Boolean = false): Boolean = withContext(Dispatchers.IO) {
-        if (RELEASES.isBlank()) return@withContext false
         if (!manual && System.currentTimeMillis() - lastCheck < CHECK_EVERY_MS) return@withContext true
         val release = try {
             release("latest")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
+            // A new repository has no latest release until its first release is published.
+            if (e is IOException && e.message == "HTTP 404") { available.value = null; return@withContext true }
             Log.i("Updater", "Update check failed: $e") // offline or GitHub down: try again next time
             return@withContext false
         }
         lastCheck = System.currentTimeMillis()
         val apk = release.assets.find { it.name == APK_NAME }
-        val u = if (apk != null && isNewer(release.tag, BuildConfig.VERSION_NAME))
-            Update(release.tag.trimStart('v', 'V'), apk.url) else null
+        val tag = release.tag
+        val digest = apk?.digest
+        val u = if (apk != null && digest != null && STABLE_TAG.matches(tag) &&
+            SHA256.matches(digest) && apk.size in 1L..MAX_APK_BYTES &&
+            apk.url == "$DOWNLOAD_BASE$tag/$APK_NAME" && isNewer(tag, BuildConfig.VERSION_NAME))
+            Update(tag.removePrefix("v"), apk.url, apk.size, digest.lowercase()) else null
         available.value = u
         if (u != null && (manual || System.currentTimeMillis() >= (prefs.data.first()[laterUntil] ?: 0L))) prompt.value = true
         true
@@ -124,6 +135,7 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
         val file = File(context.cacheDir, APK_NAME)
         try {
             progress.value = context.getString(R.string.set_b_downloading)
+            val digest = MessageDigest.getInstance("SHA-256")
             http.newCall(Request.Builder().url(u.apkUrl).build()).execute().use { r ->
                 if (!r.isSuccessful) throw IOException("download failed (HTTP ${r.code})")
                 val body = r.body!!
@@ -131,14 +143,20 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
                 body.byteStream().use { input -> file.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024); var done = 0L; var n: Int
                     while (input.read(buf).also { n = it } >= 0) {
-                        out.write(buf, 0, n); done += n
+                        done += n
+                        if (done > u.size || done > MAX_APK_BYTES) throw IOException("Unexpected APK size")
+                        digest.update(buf, 0, n)
+                        out.write(buf, 0, n)
                         if (total > 0) progress.value = context.getString(R.string.set_b_downloading_pct, (done * 100 / total).toInt())
                     }
                 } }
             }
+            val actualDigest = "sha256:" + digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            if (file.length() != u.size || actualDigest != u.digest) throw IOException("APK checksum or size mismatch")
+            verifyUpdate(file, u)
             progress.value = context.getString(R.string.set_b_installing)
             val installer = context.packageManager.packageInstaller
-            val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+            val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(context.packageName) })
             installer.openSession(id).use { s ->
                 s.openWrite(APK_NAME, 0, file.length()).use { out -> file.inputStream().use { it.copyTo(out) }; s.fsync(out) }
                 // Mutable: the installer adds the status extras UpdateReceiver reads.
@@ -152,6 +170,23 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
             failed(context.getString(R.string.set_b_update_failed_retry, e.message ?: e.javaClass.simpleName))
         } finally {
             file.delete()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyUpdate(file: File, update: Update) {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val archive = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: throw IOException("Invalid APK")
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        fun code(info: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        fun signers(info: PackageInfo): Set<String> =
+            (if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures)
+                .orEmpty().map { it.toCharsString() }.toSet()
+        val currentSigners = signers(installed)
+        if (archive.packageName != context.packageName || archive.versionName != update.version ||
+            code(archive) <= code(installed) || currentSigners.isEmpty() || signers(archive) != currentSigners) {
+            throw IOException("Not a newer GOAT APK signed by the installed app's key")
         }
     }
 

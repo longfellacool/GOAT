@@ -1,0 +1,137 @@
+name: Publish GOAT release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the signed APK to GitHub Releases (otherwise build artifact only)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: goat-stable-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    name: Build APK with permanent signing key
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+      code: ${{ steps.verify.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: 'false'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Sign and build release
+        shell: bash
+        env:
+          GOAT_KEYSTORE_BASE64: ${{ secrets.GOAT_KEYSTORE_BASE64 }}
+          GOAT_KEYSTORE_PASSWORD: ${{ secrets.GOAT_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GOAT_KEYSTORE_BASE64" || -z "$GOAT_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Add GOAT_KEYSTORE_BASE64 and GOAT_KEYSTORE_PASSWORD in repository Actions secrets before running this workflow."
+            exit 1
+          fi
+          if [[ ! "$GOAT_KEYSTORE_PASSWORD" =~ ^[a-fA-F0-9]{64}$ ]]; then
+            echo "::error::Use the 64-character hexadecimal password produced by the signing-key setup script."
+            exit 1
+          fi
+          umask 077
+          keydir="$(mktemp -d "$RUNNER_TEMP/goat-signing.XXXXXX")"
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$GOAT_KEYSTORE_BASE64" | base64 --decode > "$keydir/goat.p12"
+          unset GOAT_KEYSTORE_BASE64
+          printf 'storeFile=%s\nstoreType=PKCS12\nstorePassword=%s\nkeyAlias=goat\nkeyPassword=%s\n' "$keydir/goat.p12" "$GOAT_KEYSTORE_PASSWORD" "$GOAT_KEYSTORE_PASSWORD" > "$keydir/keystore.properties"
+          unset GOAT_KEYSTORE_PASSWORD
+          chmod +x gradlew
+          GOAT_KEYSTORE_PROPERTIES="$keydir/keystore.properties" ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Verify signed APK and version
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/GOAT.apk
+          signer="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/GOAT.apk)"
+          printf '%s\n' "$signer"
+          certificate="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$signer")"
+          [[ "$certificate" =~ ^[a-fA-F0-9]{64}$ ]]
+          badging="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/GOAT.apk)"
+          printf '%s\n' "$badging"
+          version="$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$badging" | head -1)"
+          code="$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$badging" | head -1)"
+          grep -q "^package: name='com.goat.iptv'" <<< "$badging"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[0-9]+$ ]]
+          (cd dist && sha256sum GOAT.apk > GOAT.apk.sha256)
+          digest="$(cut -d ' ' -f 1 dist/GOAT.apk.sha256)"
+          jq -n --arg version "$version" --argjson versionCode "$code" --arg signingCertificate "$certificate" --arg sha256 "$digest" '{version:$version,versionCode:$versionCode,signingCertificate:$signingCertificate,sha256:$sha256}' > dist/GOAT-release.json
+          printf 'version=%s\ncode=%s\n' "$version" "$code" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GOAT-signed-${{ steps.verify.outputs.version }}
+          path: |
+            dist/GOAT.apk
+            dist/GOAT.apk.sha256
+            dist/GOAT-release.json
+          if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main' && inputs.publish
+    needs: build
+    name: Publish signed APK to GOAT Releases
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GOAT-signed-${{ needs.build.outputs.version }}
+          path: dist
+      - name: Publish a new versioned release (no overwrite)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: longfellacool/GOAT
+          VERSION: ${{ needs.build.outputs.version }}
+          CODE: ${{ needs.build.outputs.code }}
+          SOURCE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "$GH_REPO"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$CODE" =~ ^[0-9]+$ && "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          (cd dist && sha256sum -c GOAT.apk.sha256)
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::Release $tag already exists. Bump versionName and versionCode in app/build.gradle.kts."
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::Tag $tag already exists. Use a new version."
+            exit 1
+          fi
+          latest="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')"
+          if [[ -n "$latest" ]]; then
+            [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            newer="$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -1)"
+            [[ "$tag" != "$latest" && "$tag" = "$newer" ]]
+            previous="$(mktemp -d)"
+            gh release download "$latest" --pattern GOAT-release.json --dir "$previous"
+            jq -e --argjson code "$CODE" --slurpfile prior "$previous/GOAT-release.json" '
+              .versionCode == $code and
+              $prior[0].versionCode < .versionCode and
+              $prior[0].signingCertificate == .signingCertificate
+            ' dist/GOAT-release.json >/dev/null || { echo "::error::Version code must increase and signing certificate must match the preceding release."; exit 1; }
+          fi
+          gh release create "$tag" dist/GOAT.apk dist/GOAT.apk.sha256 dist/GOAT-release.json --target "$SOURCE_SHA" --title "GOAT $VERSION" --generate-notes --draft
+          gh release edit "$tag" --draft=false --latest
