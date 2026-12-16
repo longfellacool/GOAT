@@ -54,6 +54,7 @@ fun withUserGuides(old: List<GuideKind>): List<GuideKind> = when {
 }
 
 val EPG_INTERVALS = listOf(6, 12, 24, 48)
+const val DEFAULT_PLAYLIST_UPDATE_HOURS = 6
 val START_EARLY = listOf(0, 1, 2, 5, 10)
 val END_LATE = listOf(0, 2, 5, 10, 15, 30)
 
@@ -163,7 +164,7 @@ data class AppSettings(
     val hideHeaderChannels: Boolean = false,
     /** Channel names lose superscript / circled letters and symbols (ᴿᴬᵂ, ⓋⒾⓅ, ◉). */
     val removeNameSymbols: Boolean = false,
-    val themeColour: ThemeColour = ThemeColour.DEFAULT,
+    val themeColour: ThemeColour = ThemeColour.GRAPHITE,
     /** Celestial Glass / Liquid Glass: near-black versions of the theme colour. */
     val themeDark: Boolean = false,
     /** The clock at the top of the screen. */
@@ -263,7 +264,7 @@ data class AppSettings(
     /** Open-source guide files (URLs) turned off in EPG sources: kept in the list, never imported or matched. */
     val guidesOff: Set<String> = emptySet(),
     /** Settings › Playlists › Update playlists every: each playlist (media servers too) is synced again once this old. */
-    val playlistUpdateHours: Int = 24,
+    val playlistUpdateHours: Int = DEFAULT_PLAYLIST_UPDATE_HOURS,
     /** SportsHub (#26): its tab after Recordings; nothing is fetched until the screen opens. */
     val sportsTab: Boolean = true,
     /** SportsHub › Spoiler-free (#90): scores, results and match events hidden. */
@@ -338,7 +339,7 @@ data class AppSettings(
 
     fun clamped() = copy(
         epgUpdateIntervalHours = epgUpdateIntervalHours.takeIf { it in EPG_INTERVALS } ?: 12,
-        playlistUpdateHours = playlistUpdateHours.takeIf { it in EPG_INTERVALS } ?: 24,
+        playlistUpdateHours = playlistUpdateHours.takeIf { it in EPG_INTERVALS } ?: DEFAULT_PLAYLIST_UPDATE_HOURS,
         epgDaysToKeep = epgDaysToKeep.coerceIn(1, 14),
         epgPastDays = epgPastDays.coerceIn(0, 7),
         startEarlyMin = startEarlyMin.takeIf { it in START_EARLY } ?: 2,

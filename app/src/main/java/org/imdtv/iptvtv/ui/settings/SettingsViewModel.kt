@@ -163,6 +163,36 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Add validated manifests to an existing URL-based Stremio playlist without losing its other add-ons. */
+    fun addStremioAddonUrls(id: Long, urls: List<String>) {
+        viewModelScope.launch {
+            val old = c.db.providerDao().get(id) ?: return@launch
+            if (old.url != STREMIO_ADDONS_URL) return@launch
+            val existing = org.imdtv.iptvtv.data.source.addonUrls(old.password.orEmpty()) ?: return@launch
+            val missing = urls.distinct().filterNot { it in existing }
+            if (missing.isEmpty()) {
+                notice.value = str(R.string.goat_addons_already_added)
+                return@launch
+            }
+            val valid = missing.filter { url ->
+                try { c.stremioAuth.addon(url); true }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { false } // do not expose the private manifest
+            }
+            if (valid.isEmpty()) {
+                notice.value = str(R.string.set_b_stremio_addon_bad)
+                return@launch
+            }
+            // Re-read in case another manifest was saved while checking these URLs.
+            val latest = c.db.providerDao().get(id) ?: return@launch
+            if (latest.url != STREMIO_ADDONS_URL) return@launch
+            val latestUrls = org.imdtv.iptvtv.data.source.addonUrls(latest.password.orEmpty()) ?: return@launch
+            c.providerRepository.update(latest.copy(password = org.imdtv.iptvtv.data.source.STREMIO_ADDONS + (latestUrls + valid).distinct().joinToString("\n")))
+            if (valid.size < missing.size) notice.value = str(R.string.goat_catalog_unavailable)
+            updatePlaylist(id)
+        }
+    }
+
     fun setEnabled(id: Long, on: Boolean) { viewModelScope.launch { c.db.providerDao().setEnabled(id, on) } }
 
     fun updatePlaylist(id: Long) {

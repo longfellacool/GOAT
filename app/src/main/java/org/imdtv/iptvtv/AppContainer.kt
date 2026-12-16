@@ -43,7 +43,9 @@ class AppContainer(context: Context) {
     }
     val json: Json = xtreamJson()
     val prefs: DataStore<Preferences> by lazy {
-        PreferenceDataStoreFactory.create { appContext.preferencesDataStoreFile("settings") }
+        PreferenceDataStoreFactory.create(migrations = listOf(org.imdtv.iptvtv.data.settings.GoatDefaultsMigration)) {
+            appContext.preferencesDataStoreFile("settings")
+        }
     }
 
     /** A fresh source per call: M3U caches its parse per instance, i.e. per sync. */

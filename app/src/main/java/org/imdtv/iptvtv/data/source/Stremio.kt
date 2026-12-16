@@ -77,7 +77,14 @@ class StremioAuth(private val http: OkHttpClient, private val json: Json, privat
 
     /** The add-ons installed on the account, in its order (each one's address is all it needs, settings included). */
     suspend fun addons(authKey: String): List<StremioAddon> = addonUrls(authKey)?.let { urls ->
-        coroutineScope { urls.map { u -> async { runCatching { addon(u) }.onFailure { android.util.Log.w("Stremio", "Add-on not loaded: ${u.substringAfter("://").substringBefore('/')} $it") }.getOrNull() } }.awaitAll() }
+        coroutineScope { urls.map { u -> async {
+            try { addon(u) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                // Manifest paths can contain private tokens, so do not log raw URLs or exception messages.
+                android.util.Log.w("Stremio", "Add-on manifest not loaded: ${e.javaClass.simpleName}")
+                null
+            }
+        } }.awaitAll() }
             .filterNotNull().ifEmpty { throw StremioException(0, "no add-on answered") }
     } ?: account(authKey)
 
@@ -154,6 +161,15 @@ fun addonUrls(authKey: String): List<String>? = authKey.takeIf { it.startsWith(S
 /** Stremio's own title catalog: with stream add-ons only there would be nothing to list. */
 const val CINEMETA = "https://v3-cinemeta.strem.io/manifest.json"
 
+/** Public catalog configuration only. Personal stream-add-on tokens must never be compiled into the APK. */
+const val GOAT_STREAMING_CATALOG = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/bmZ4LGRucCxhbXAsYXRwLGhibSxwbXAscGNwLGhsdSxkcGUsbmZrOjpVUzoxNzk3Mzk3MTE4MDY4OjA6MDpVUw%3D%3D/manifest.json"
+val GOAT_CATALOG_PRESETS = listOf(CINEMETA, GOAT_STREAMING_CATALOG)
+
+/** Private Pengu manifests must use HTTPS on the exact expected host. Do not log or embed the token. */
+fun penguManifest(typed: String): String? = addonManifest(typed)?.takeIf { url ->
+    url.toHttpUrlOrNull()?.let { it.isHttps && it.host == "pengu.uk" && it.username.isEmpty() && it.password.isEmpty() } == true
+}
+
 /** "stremio://host/…/manifest.json", a host or a configure page → its manifest's address; null if it can't be one. */
 fun addonManifest(typed: String): String? {
     val t = typed.trim().replace(Regex("^stremio://"), "https://").let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
@@ -229,7 +245,7 @@ class StremioSource(private val authKey: String, private val skip: Set<String>, 
 
     /** The same title in several catalogs is kept once, in the first (a title has one category). */
     private suspend fun <T> list(kind: Kind, make: (JsonElement, String) -> T): List<T> = coroutineScope {
-        catalogs(kind).map { (a, c) -> async { c.key to runCatching { items(a, c) }.getOrElse { android.util.Log.w("Stremio", "${a.name} ${c.name} failed: $it"); emptyList() } } }.awaitAll()
+        catalogs(kind).map { (a, c) -> async { c.key to runCatching { items(a, c) }.getOrElse { android.util.Log.w("Stremio", "${a.name} ${c.name} failed: ${it.javaClass.simpleName}"); emptyList() } } }.awaitAll()
             .flatMap { (key, metas) -> metas.filter { it.str("id") != null }.map { it.str("id")!! to make(it, key) } }
             .distinctBy { it.first }.map { it.second }
     }
@@ -246,7 +262,7 @@ class StremioSource(private val authKey: String, private val skip: Set<String>, 
     override suspend fun seriesIn(cat: String, since: Long?, fetched: (Int, Int?) -> Unit) = catalog(Kind.SERIES, cat, fetched) { m, c -> series(m, c) }
     private suspend fun <T> catalog(kind: Kind, cat: String, fetched: (Int, Int?) -> Unit, make: (JsonElement, String) -> T): LibraryPage<T> {
         val (a, c) = catalogs(kind).first { it.second.key == cat }
-        val metas = runCatching { items(a, c, fetched) }.getOrElse { android.util.Log.w("Stremio", "${a.name} ${c.name} failed: $it"); emptyList() }
+        val metas = runCatching { items(a, c, fetched) }.getOrElse { android.util.Log.w("Stremio", "${a.name} ${c.name} failed: ${it.javaClass.simpleName}"); emptyList() }
         return metas.filter { it.str("id") != null }.map { make(it, cat) }.let { LibraryPage(it, it.size, changesOnly = false) }
     }
 
@@ -278,7 +294,7 @@ class StremioSource(private val authKey: String, private val skip: Set<String>, 
         val (type, id) = play.removePrefix(STREMIO_PLAY).split('/', limit = 2).takeIf { it.size == 2 } ?: return null
         for (a in addons().filter { it.serves("stream", type, id) }) {
             val streams = runCatching { get("${a.base}/stream/$type/$id.json").arr("streams") }
-                .onFailure { android.util.Log.w("Stremio", "${a.name} streams failed: $it") }.getOrNull() ?: continue
+                .onFailure { android.util.Log.w("Stremio", "${a.name} streams failed: ${it.javaClass.simpleName}") }.getOrNull() ?: continue
             // A torrent (infoHash), YouTube id or outside link can't play here; a direct http(s) link can.
             streams.firstNotNullOfOrNull { s -> s.str("url")?.takeIf { it.startsWith("http") } }?.let { return it }
         }
@@ -290,7 +306,7 @@ class StremioSource(private val authKey: String, private val skip: Set<String>, 
         val (type, id) = play.removePrefix(STREMIO_PLAY).split('/', limit = 2).takeIf { it.size == 2 } ?: return emptyList()
         return addons().filter { it.serves("stream", type, id) }.flatMap { a ->
             val streams = runCatching { get("${a.base}/stream/$type/$id.json").arr("streams") }
-                .onFailure { android.util.Log.w("Stremio", "${a.name} streams failed: $it") }.getOrNull().orEmpty()
+                .onFailure { android.util.Log.w("Stremio", "${a.name} streams failed: ${it.javaClass.simpleName}") }.getOrNull().orEmpty()
             streams.mapNotNull { s ->
                 val url = s.str("url")?.takeIf { it.startsWith("http") } ?: return@mapNotNull null
                 val label = listOfNotNull(s.str("name"), s.str("title") ?: s.str("description")).joinToString(" · ").replace(Regex("""\s*\n\s*"""), " ").trim()

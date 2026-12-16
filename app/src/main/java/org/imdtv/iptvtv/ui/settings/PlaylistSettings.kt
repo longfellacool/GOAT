@@ -99,8 +99,20 @@ fun PlaylistPage(
                 EditRow(stringResource(R.string.set_b_jf_address_row), "", p.url, p.url, keyboard = androidx.compose.ui.text.input.KeyboardType.Uri) { u ->
                     if (u.isNotBlank()) vm.editServer(id, true) { it.copy(url = u.trim()) }
                 }
-            if (p.url == STREMIO_ADDONS_URL) EditRow(stringResource(R.string.set_b_stremio_addon_another), "", null, "https://", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri) { u ->
-                org.imdtv.iptvtv.data.source.addonManifest(u)?.let { url -> vm.editServer(id, true) { it.copy(password = it.password.orEmpty().lines().plus(url).distinct().joinToString("\n")) } }
+            if (p.url == STREMIO_ADDONS_URL) {
+                val addonError = stringResource(R.string.set_b_stremio_addon_bad)
+                SettingRow(stringResource(R.string.goat_catalog_presets), stringResource(R.string.goat_catalog_presets_expl), null) {
+                    vm.addStremioAddonUrls(id, org.imdtv.iptvtv.data.source.GOAT_CATALOG_PRESETS)
+                }
+                EditRow(stringResource(R.string.goat_pengu_title), stringResource(R.string.goat_pengu_expl), null, "https://pengu.uk/",
+                    keyboard = androidx.compose.ui.text.input.KeyboardType.Password, secret = true) { typed ->
+                    val url = org.imdtv.iptvtv.data.source.penguManifest(typed)
+                    if (url == null) vm.notice.value = addonError
+                    else vm.addStremioAddonUrls(id, listOf(url))
+                }
+                EditRow(stringResource(R.string.set_b_stremio_addon_another), "", null, "https://", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri) { typed ->
+                    org.imdtv.iptvtv.data.source.addonManifest(typed)?.let { url -> vm.addStremioAddonUrls(id, listOf(url)) }
+                }
             }
             if (p.type == org.imdtv.iptvtv.data.db.ProviderType.SMB) {
                 EditRow(stringResource(R.string.set_b_username), "", p.username.orEmpty().ifEmpty { null }, p.username.orEmpty()) { u -> vm.editServer(id, true) { it.copy(username = u.trim()) } }
