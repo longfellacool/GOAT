@@ -1,0 +1,74 @@
+name: Build GOAT APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: goat-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Compile GOAT for Google TV
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reconstruct and verify prepared source
+        if: ${{ hashFiles('app/build.gradle.kts') == '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream="$RUNNER_TEMP/goat-upstream"
+          source="$RUNNER_TEMP/goat-source"
+          mkdir -p "$upstream" "$source"
+          git -C "$upstream" init -q
+          git -C "$upstream" fetch --depth=1 https://github.com/majorleeevil/imd-tv.git b0e9472da35174bf00b5de28dd41299332442741
+          test "$(git -C "$upstream" rev-parse FETCH_HEAD)" = b0e9472da35174bf00b5de28dd41299332442741
+          git -C "$upstream" archive FETCH_HEAD | tar -xf - -C "$source"
+          rm -f "$source/.github/workflows/pages.yml"
+          SOURCE_DIR="$source" python3 - <<'PY'
+          import base64, hashlib, io, json, os, pathlib, shutil, zipfile
+          root = pathlib.Path(os.environ["SOURCE_DIR"])
+          staged = pathlib.Path(".goat-import")
+          data = base64.b64decode("".join(p.read_text() for p in sorted(staged.glob("part-*.b64"))), validate=True)
+          assert hashlib.sha256(data).hexdigest() == "b04293198f8b081e93680620b9ce536b60586d9bbaaa0ac5494749dc857f15db"
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              z.extractall(root)
+          manifest = json.loads((staged / "manifest.json").read_text())
+          expected = {f["path"] for f in manifest}
+          actual = {str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()}
+          assert actual == expected, (actual - expected, expected - actual)
+          for item in manifest:
+              p = root / item["path"]
+              b = p.read_bytes()
+              assert len(b) == item["size"], item["path"]
+              assert hashlib.sha1(f"blob {len(b)}\0".encode() + b).hexdigest() == item["sha"], item["path"]
+              p.chmod(0o755 if item["mode"] == "100755" else 0o644)
+          print(f"Verified {len(manifest)} source files against the saved GOAT archive")
+          shutil.copytree(root, pathlib.Path.cwd(), dirs_exist_ok=True)
+          shutil.rmtree(staged)
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
+      - name: Verify and name APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/GOAT-v1.0.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/GOAT-v1.0.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/GOAT-v1.0.0.apk
+          sha256sum dist/GOAT-v1.0.0.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GOAT-v1.0.0
+          path: dist/GOAT-v1.0.0.apk
+          if-no-files-found: error
