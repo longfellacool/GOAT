@@ -394,14 +394,10 @@
     <string name="set_b_stremio_addon_another">Add another add-on</string>
     <string name="set_b_stremio_addons_done">Continue</string>
     <string name="goat_addons_title">GOAT TV add-ons</string>
-    <string name="goat_addons_expl">Cinemeta and Netflix catalog presets, plus your private Pengu and Plavio add-ons</string>
+    <string name="goat_addons_expl">Cinemeta and Netflix catalog presets, plus add-ons by URL or QR code</string>
     <string name="goat_catalog_presets">Add GOAT catalog presets</string>
     <string name="goat_catalog_presets_expl">Load Cinemeta and the configured streaming catalog</string>
     <string name="goat_catalog_unavailable">One or more catalog add-ons did not respond. Retry the presets or continue with the available add-ons.</string>
-    <string name="goat_pengu_title">Add private Pengu manifest</string>
-    <string name="goat_pengu_expl">Paste your complete HTTPS Pengu manifest link. The credential is stored on this device, not published in the app.</string>
-    <string name="goat_plavio_title">Add private Plavio manifest</string>
-    <string name="goat_plavio_expl">Paste your complete HTTPS Plavio manifest link. The credential is stored on this device, not published in the app.</string>
     <string name="goat_addons_already_added">These add-ons are already included.</string>
     <string name="set_b_web_page">The server sent a web page instead of the playlist. Check the address. If the same login works on another device, this network may be blocking the server.</string>
     <string name="goat_addon_qr">Add add-on by QR code</string>

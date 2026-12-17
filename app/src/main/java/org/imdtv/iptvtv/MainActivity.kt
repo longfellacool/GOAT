@@ -102,7 +102,6 @@ class MainActivity : ComponentActivity() {
             hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
         } }
         CatalogueSyncWorker.runOnLaunch(this)
-        lifecycleScope.launch { (application as IptvApp).container.updater.checkWhatsNew() }
         // Audio decoder (spec §4.4): the player rebuilds when idle, else from the next stream.
         lifecycleScope.launch {
             (application as IptvApp).container.settings.settings.map { it.audioDecoder }.distinctUntilChanged()
@@ -379,7 +378,6 @@ class MainActivity : ComponentActivity() {
                     org.imdtv.iptvtv.ui.settings.PairingPrompt((application as IptvApp).container.sync)
                     org.imdtv.iptvtv.ui.ParentalPrompt((application as IptvApp).container.parental, settings)
                     org.imdtv.iptvtv.data.update.UpdatePrompt((application as IptvApp).container.updater, (application as IptvApp).container.background)
-                    org.imdtv.iptvtv.data.update.WhatsNewPrompt((application as IptvApp).container.updater)
                     if (exitHint) org.imdtv.iptvtv.ui.InfoBar(
                         buildAnnotatedString {
                             val hint = androidx.compose.ui.res.stringResource(org.imdtv.iptvtv.R.string.live_exit_hint, "\u0000")

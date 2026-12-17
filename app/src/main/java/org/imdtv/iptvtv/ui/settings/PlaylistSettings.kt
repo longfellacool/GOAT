@@ -101,21 +101,8 @@ fun PlaylistPage(
                 }
             if (p.url == STREMIO_ADDONS_URL) {
                 StremioAddonQrRow { url -> vm.addStremioAddonUrls(id, listOf(url)) }
-                val addonError = stringResource(R.string.set_b_stremio_addon_bad)
                 SettingRow(stringResource(R.string.goat_catalog_presets), stringResource(R.string.goat_catalog_presets_expl), null) {
                     vm.addStremioAddonUrls(id, org.imdtv.iptvtv.data.source.GOAT_CATALOG_PRESETS)
-                }
-                EditRow(stringResource(R.string.goat_pengu_title), stringResource(R.string.goat_pengu_expl), null, "https://pengu.uk/",
-                    keyboard = androidx.compose.ui.text.input.KeyboardType.Password, secret = true) { typed ->
-                    val url = org.imdtv.iptvtv.data.source.penguManifest(typed)
-                    if (url == null) vm.notice.value = addonError
-                    else vm.addStremioAddonUrls(id, listOf(url))
-                }
-                EditRow(stringResource(R.string.goat_plavio_title), stringResource(R.string.goat_plavio_expl), null, "https://hd.plavio.site/",
-                    keyboard = androidx.compose.ui.text.input.KeyboardType.Password, secret = true) { typed ->
-                    val url = org.imdtv.iptvtv.data.source.plavioManifest(typed)
-                    if (url == null) vm.notice.value = addonError
-                    else vm.addStremioAddonUrls(id, listOf(url))
                 }
                 EditRow(stringResource(R.string.set_b_stremio_addon_another), "", null, "https://", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri) { typed ->
                     org.imdtv.iptvtv.data.source.addonManifest(typed)?.let { url -> vm.addStremioAddonUrls(id, listOf(url)) }

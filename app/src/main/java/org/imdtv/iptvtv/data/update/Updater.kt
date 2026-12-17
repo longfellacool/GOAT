@@ -14,7 +14,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,35 +67,13 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
     val progress = MutableStateFlow<String?>(null)
     val error = MutableStateFlow<String?>(null)
     private val laterUntil = longPreferencesKey("update_later_until")
-    private val notesSeen = stringPreferencesKey("notes_seen")
     @Volatile private var lastCheck = 0L
-    /** This version's release notes, shown once after an update; null when closed. */
-    val whatsNew = MutableStateFlow<String?>(null)
 
     private fun release(path: String): GhRelease =
         http.newCall(Request.Builder().url("$RELEASES/$path").header("Accept", "application/vnd.github+json").build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             json.decodeFromString<GhRelease>(r.body!!.string())
         }
-
-    /** After an update (not a fresh install), fetches this version's release notes once. Offline: tries next launch. */
-    suspend fun checkWhatsNew() = withContext(Dispatchers.IO) {
-        val v = BuildConfig.VERSION_NAME
-        if (prefs.data.first()[notesSeen] == v) return@withContext
-        val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
-        val body = if (pkg.firstInstallTime == pkg.lastUpdateTime) "" else try {
-            release("tags/v$v").body.orEmpty()
-        } catch (e: IOException) {
-            if (e.message != "HTTP 404") { Log.i("Updater", "Release notes check failed: $e"); return@withContext }
-            "" // no release for this version (a dev build)
-        }
-        if (body.isBlank()) prefs.edit { it[notesSeen] = v } else whatsNew.value = plainNotes(body, max = Int.MAX_VALUE)
-    }
-
-    suspend fun closeWhatsNew() {
-        whatsNew.value = null
-        prefs.edit { it[notesSeen] = BuildConfig.VERSION_NAME }
-    }
 
     /** Asks GitHub for the latest release; [manual] ignores the 1-hour spacing and "Later". Returns false on failure. */
     suspend fun check(manual: Boolean = false): Boolean = withContext(Dispatchers.IO) {
@@ -199,11 +176,6 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
 
 /** Exists while a one-click update is installing: BootReceiver reopens the app once it's replaced. */
 fun reopenMarker(context: Context) = File(context.noBackupFilesDir, "reopen-after-update")
-
-/** Release notes as plain text: no Markdown headings, bold or links' brackets, at most ~[max] characters. */
-internal fun plainNotes(md: String, max: Int = 600): String = md.lines()
-    .map { it.trimStart('#', ' ').replace("**", "").replace(Regex("""\[([^\]]+)\]\([^)]*\)"""), "$1") }
-    .joinToString("\n").trim().let { if (it.length > max) it.take(max).substringBeforeLast('\n') + "\n…" else it }
 
 /** Android's installer reports here: show its confirm screen, or say why the install didn't happen. */
 class UpdateReceiver : BroadcastReceiver() {

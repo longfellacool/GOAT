@@ -290,10 +290,6 @@ class StremioAddFlow(c: AppContainer, scope: CoroutineScope) : ServerAddFlow(c, 
 
     override fun connect(typed: String) = connectAddon(org.imdtv.iptvtv.data.source.addonManifest(typed))
 
-    fun connectPengu(typed: String) = connectAddon(org.imdtv.iptvtv.data.source.penguManifest(typed))
-
-    fun connectPlavio(typed: String) = connectAddon(org.imdtv.iptvtv.data.source.plavioManifest(typed))
-
     private fun connectAddon(url: String?) = launchStep {
         step.value = ServerStep.Working(R.string.set_b_jf_connecting)
         val got = url?.let { checkedAddon(it) }
@@ -439,14 +435,6 @@ private fun ServerFlowRows(flow: ServerAddFlow, top: FocusRequester, addTitle: S
             val stremio = flow as StremioAddFlow
             StremioAddonQrRow { url -> scope.launch { withFrameNanos { }; stay { stremio.connect(url) } } }
             SettingRow(stringResource(R.string.goat_catalog_presets), stringResource(R.string.goat_catalog_presets_expl), null) { stay { stremio.loadGoatPresets() } }
-            EditRow(stringResource(R.string.goat_pengu_title), stringResource(R.string.goat_pengu_expl), null, "https://pengu.uk/",
-                keyboard = androidx.compose.ui.text.input.KeyboardType.Password, secret = true, saveLabel = stringResource(R.string.set_b_jf_connect)) { typed ->
-                scope.launch { withFrameNanos { }; stay { stremio.connectPengu(typed) } }
-            }
-            EditRow(stringResource(R.string.goat_plavio_title), stringResource(R.string.goat_plavio_expl), null, "https://hd.plavio.site/",
-                keyboard = androidx.compose.ui.text.input.KeyboardType.Password, secret = true, saveLabel = stringResource(R.string.set_b_jf_connect)) { typed ->
-                scope.launch { withFrameNanos { }; stay { stremio.connectPlavio(typed) } }
-            }
             EditRow(stringResource(R.string.set_b_stremio_addon_another), "", null, stremio.addressStart, saveLabel = stringResource(R.string.set_b_jf_connect)) { typed ->
                 scope.launch { withFrameNanos { }; stay { stremio.connect(typed) } }
             }

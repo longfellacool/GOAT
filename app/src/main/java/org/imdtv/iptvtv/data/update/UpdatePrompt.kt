@@ -47,7 +47,7 @@ fun UpdatePrompt(updater: Updater, background: CoroutineScope) {
     val u = update ?: return
     if (!open) return
     MenuFrame(stringResource(R.string.set_b_update_available, u.version), onDismiss = { scope.launch { updater.later() } }) { first ->
-        // No release notes here: they show once, after the update (What's new).
+        // Only download and installation status, without a changelog.
         val body = error ?: progress ?: stringResource(R.string.set_b_update_ready)
         Text(body, fontSize = 15.sp, color = Color.White, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
         if (progress != null) MenuItem(stringResource(R.string.set_b_hide), Modifier.focusRequester(first)) { updater.prompt.value = false }
@@ -55,19 +55,6 @@ fun UpdatePrompt(updater: Updater, background: CoroutineScope) {
             MenuItem(if (error != null) stringResource(R.string.set_b_try_again) else stringResource(R.string.set_b_update_now), Modifier.focusRequester(first)) { background.launch { updater.install(u) } }
             MenuItem(stringResource(R.string.set_b_later), Modifier) { scope.launch { updater.later() } }
         }
-    }
-}
-
-/** "What's new": this version's release notes after an update. Up/Down scroll the notes; at the end, Down moves to OK. */
-@Composable
-fun WhatsNewPrompt(updater: Updater) {
-    val notes by updater.whatsNew.collectAsState()
-    val scope = rememberCoroutineScope()
-    val text = notes ?: return
-    val close = { scope.launch { updater.closeWhatsNew() }; Unit }
-    MenuFrame(stringResource(R.string.set_b_whats_new, org.imdtv.iptvtv.BuildConfig.VERSION_NAME), onDismiss = close) { first ->
-        ScrollText(text, Modifier.focusRequester(first))
-        MenuItem(stringResource(R.string.set_b_ok), Modifier.padding(top = 8.dp)) { close() }
     }
 }
 
