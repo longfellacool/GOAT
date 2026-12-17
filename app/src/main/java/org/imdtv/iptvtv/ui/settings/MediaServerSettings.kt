@@ -427,11 +427,17 @@ private fun ServerFlowRows(flow: ServerAddFlow, top: FocusRequester, addTitle: S
     when (s) {
         is ServerStep.Servers -> s.list.forEach { srv -> SettingRow(srv.name, "", null) { stay { (flow as PlexAddFlow).pick(srv) } } }
         // Save closes the box (focus back on its row) first; a frame later focus goes to the top row before the box's row goes.
-        ServerStep.Address -> EditRow(stringResource(if (flow is StremioAddFlow) flow.addressRes else R.string.set_b_jf_address_row), "", null, (flow as AddressFirst).addressStart, saveLabel = stringResource(R.string.set_b_jf_connect)) { typed ->
-            scope.launch { withFrameNanos { }; stay { (flow as AddressFirst).connect(typed) } }
+        ServerStep.Address -> {
+            EditRow(stringResource(if (flow is StremioAddFlow) flow.addressRes else R.string.set_b_jf_address_row), "", null, (flow as AddressFirst).addressStart, saveLabel = stringResource(R.string.set_b_jf_connect)) { typed ->
+                scope.launch { withFrameNanos { }; stay { (flow as AddressFirst).connect(typed) } }
+            }
+            if (flow is StremioAddFlow) StremioAddonQrRow { url ->
+                scope.launch { withFrameNanos { }; stay { flow.connect(url) } }
+            }
         }
         is ServerStep.Addons -> {
             val stremio = flow as StremioAddFlow
+            StremioAddonQrRow { url -> scope.launch { withFrameNanos { }; stay { stremio.connect(url) } } }
             SettingRow(stringResource(R.string.goat_catalog_presets), stringResource(R.string.goat_catalog_presets_expl), null) { stay { stremio.loadGoatPresets() } }
             EditRow(stringResource(R.string.goat_pengu_title), stringResource(R.string.goat_pengu_expl), null, "https://pengu.uk/",
                 keyboard = androidx.compose.ui.text.input.KeyboardType.Password, secret = true, saveLabel = stringResource(R.string.set_b_jf_connect)) { typed ->

@@ -181,6 +181,15 @@ fun addonManifest(typed: String): String? {
     return u.takeIf { it.toHttpUrlOrNull() != null && ' ' !in it }
 }
 
+/** Accept only full, secure manifest links from the phone, without a fragment or HTTP user info. */
+fun qrAddonManifest(typed: String): String? {
+    val input = typed.trim().replaceFirst(Regex("^stremio://", RegexOption.IGNORE_CASE), "https://")
+    if (input.any { it.isWhitespace() || it.isISOControl() }) return null
+    val url = input.toHttpUrlOrNull() ?: return null
+    return url.takeIf { it.isHttps && it.encodedUsername.isEmpty() && it.encodedPassword.isEmpty() &&
+        it.fragment == null && it.encodedPath.endsWith("/manifest.json") }?.toString()
+}
+
 data class StremioLink(val code: String, val url: String)
 
 data class StremioCatalog(val key: String, val type: String, val id: String, val name: String, val kind: Kind)

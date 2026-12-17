@@ -281,11 +281,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val pass = password.ifEmpty { null }
         val agent = userAgent.trim().ifEmpty { null }
         if (editing != null) {
-            saveEdit(editing, editing.copy(name = name.trim().ifEmpty { Uri.parse(trimmed).host ?: editing.name }, url = trimmed, username = login, password = pass, userAgent = agent))
+            saveEdit(editing, editing.copy(name = name.trim().ifEmpty { if (managedXtream) "GOAT TV" else Uri.parse(trimmed).host ?: editing.name }, url = trimmed, username = login, password = pass, userAgent = agent))
             return
         }
         val entity = ProviderEntity(
-            name = name.trim().ifEmpty { Uri.parse(trimmed).host!! }, type = type, url = trimmed,
+            name = name.trim().ifEmpty { if (managedXtream) "GOAT TV" else Uri.parse(trimmed).host!! }, type = type, url = trimmed,
             username = login, password = pass,
             userAgent = agent, streamFormat = StreamFormat.TS,
             epgOverrideUrls = epgUrls.split('\n', ',', ' ').map { it.trim() }.filter { it.isNotEmpty() },

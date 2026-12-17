@@ -86,7 +86,10 @@ private fun ProviderForm(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.setti
     var epg by rememberSaveable { mutableStateOf("") }
     var agent by rememberSaveable { mutableStateOf(editing?.userAgent.orEmpty()) }
 
-    var name by rememberSaveable { mutableStateOf(editing?.name.orEmpty()) }
+    // Older managed playlists may have been named after the fixed server automatically.
+    val originalName = editing?.name.orEmpty()
+    val displayName = if (fixedServer && originalName.equals(android.net.Uri.parse(GOAT_SERVER_URL).host, ignoreCase = true)) "GOAT TV" else originalName
+    var name by rememberSaveable { mutableStateOf(displayName) }
     var sendLogs by remember { mutableStateOf(false) }
     val firstRun = editing == null && vm.stack.collectAsState().value.size == 1
     var page by rememberSaveable { mutableStateOf(if (firstRun) SetupPage.WELCOME else SetupPage.FORM) }
@@ -119,7 +122,7 @@ private fun ProviderForm(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.setti
             f("name", stringResource(R.string.set_b_name_optional), name, false),
         )
         org.imdtv.iptvtv.ui.settings.PhoneFormQr(if (edit) "editplaylist" else "addplaylist",
-            if (editing == null) stringResource(R.string.set_b_add_playlist) else stringResource(R.string.set_b_edit_playlist, editing.name),
+            if (editing == null) stringResource(R.string.set_b_add_playlist) else stringResource(R.string.set_b_edit_playlist, displayName),
             if (edit) emptyList() else FORM_TYPES.map { it.name }, type.name, fields,
             onSubmit = { form ->
                 if (state.busy) return@PhoneFormQr
@@ -172,7 +175,7 @@ private fun ProviderForm(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.setti
     // One 1080p screen (960×540 dp): labels sit beside the fields, the phone code on the right.
     // Scrolls only when the Name box is open on the tallest (Stalker) form.
     Column(Modifier.verticalScroll(scroll).padding(horizontal = 48.dp, vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (editing == null) stringResource(R.string.set_b_add_playlist) else stringResource(R.string.set_b_edit_playlist, editing.name), style = MaterialTheme.typography.headlineSmall, color = Color.White, modifier = Modifier.padding(end = LOGO_ROOM))
+        Text(if (editing == null) stringResource(R.string.set_b_add_playlist) else stringResource(R.string.set_b_edit_playlist, displayName), style = MaterialTheme.typography.headlineSmall, color = Color.White, modifier = Modifier.padding(end = LOGO_ROOM))
         Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
             Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (editing == null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -184,13 +187,8 @@ private fun ProviderForm(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.setti
                         }
                     }
                 }
-                if (fixedServer) {
-                    // A read-only address preserves the existing form layout without requiring DNS entry.
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text(stringResource(R.string.set_b_server_url), color = LocalTheme.current.colors.muted, fontSize = 14.sp, modifier = Modifier.width(170.dp))
-                        Text(GOAT_SERVER_URL, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
-                    }
-                } else FormField(stringResource(when (type) { ProviderType.XTREAM -> R.string.set_b_server_url; ProviderType.M3U -> R.string.set_b_playlist_url; ProviderType.PLEX, ProviderType.JELLYFIN, ProviderType.STREMIO, ProviderType.EMBY, ProviderType.SMB -> R.string.set_b_server_url; ProviderType.STALKER -> R.string.set_b_portal_url }),
+                // GOAT's managed connection is internal; no server address on the login form.
+                if (!fixedServer) FormField(stringResource(when (type) { ProviderType.XTREAM -> R.string.set_b_server_url; ProviderType.M3U -> R.string.set_b_playlist_url; ProviderType.PLEX, ProviderType.JELLYFIN, ProviderType.STREMIO, ProviderType.EMBY, ProviderType.SMB -> R.string.set_b_server_url; ProviderType.STALKER -> R.string.set_b_portal_url }),
                     url, KeyboardType.Uri, modifier = if (editing != null) Modifier.focusRequester(start) else Modifier) { url = it }
                 if (type == ProviderType.STALKER) {
                     FormField(stringResource(R.string.set_b_mac_form), user, KeyboardType.Password) { user = it }

@@ -100,6 +100,7 @@ fun PlaylistPage(
                     if (u.isNotBlank()) vm.editServer(id, true) { it.copy(url = u.trim()) }
                 }
             if (p.url == STREMIO_ADDONS_URL) {
+                StremioAddonQrRow { url -> vm.addStremioAddonUrls(id, listOf(url)) }
                 val addonError = stringResource(R.string.set_b_stremio_addon_bad)
                 SettingRow(stringResource(R.string.goat_catalog_presets), stringResource(R.string.goat_catalog_presets_expl), null) {
                     vm.addStremioAddonUrls(id, org.imdtv.iptvtv.data.source.GOAT_CATALOG_PRESETS)

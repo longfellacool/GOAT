@@ -125,7 +125,8 @@ fun qrImage(text: String): ImageBitmap {
  */
 @Composable
 fun PhoneFormQr(path: String, title: String, types: List<String>, type: String, fields: List<org.imdtv.iptvtv.data.support.PhoneField>,
-                onSubmit: (Map<String, String>) -> Unit, modifier: Modifier = Modifier, done: String = stringResource(R.string.set_b_phone_done)) {
+                onSubmit: (Map<String, String>) -> Unit, modifier: Modifier = Modifier, done: String = stringResource(R.string.set_b_phone_done),
+                singleUse: Boolean = false) {
     var server by remember { mutableStateOf<org.imdtv.iptvtv.data.support.PhoneFormServer?>(null) }
     var qr by remember { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -135,16 +136,22 @@ fun PhoneFormQr(path: String, title: String, types: List<String>, type: String, 
     val scope = rememberCoroutineScope()
     LaunchedEffect(gen) {
         server?.stop()
-        val s = withContext(Dispatchers.IO) {
-            runCatching {
-                val addr = lanAddress() ?: return@runCatching null
-                // The server's thread calls back: hand the form to the main thread, then serve a new link (with the new values).
-                org.imdtv.iptvtv.data.support.PhoneFormServer(addr, path, title, types, now.second, now.first, send, done) { form -> scope.launch { now.third(form); gen++ } }
-                    .also { qr = qrImage(it.url) }
-            }.getOrNull()
+        // Remember the newly-created server even if this dialog is dismissed while IO is running.
+        var created: org.imdtv.iptvtv.data.support.PhoneFormServer? = null
+        try {
+            val s = withContext(Dispatchers.IO) {
+                runCatching {
+                    val addr = lanAddress() ?: return@runCatching null
+                    org.imdtv.iptvtv.data.support.PhoneFormServer(addr, path, title, types, now.second, now.first, send, done) { form ->
+                        scope.launch { now.third(form); if (!singleUse) gen++ }
+                    }.also { created = it; qr = qrImage(it.url) }
+                }.getOrNull()
+            }
+            server = s
+            failed = s == null
+        } finally {
+            if (created !== server) created?.stop()
         }
-        server = s
-        failed = s == null
     }
     DisposableEffect(Unit) { onDispose { server?.stop() } }
     androidx.compose.foundation.layout.Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
