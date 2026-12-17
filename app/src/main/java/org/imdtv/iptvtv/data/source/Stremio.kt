@@ -165,10 +165,13 @@ const val CINEMETA = "https://v3-cinemeta.strem.io/manifest.json"
 const val GOAT_STREAMING_CATALOG = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/bmZ4LGRucCxhbXAsYXRwLGhibSxwbXAscGNwLGhsdSxkcGUsbmZrOjpVUzoxNzk3Mzk3MTE4MDY4OjA6MDpVUw%3D%3D/manifest.json"
 val GOAT_CATALOG_PRESETS = listOf(CINEMETA, GOAT_STREAMING_CATALOG)
 
-/** Private Pengu manifests must use HTTPS on the exact expected host. Do not log or embed the token. */
-fun penguManifest(typed: String): String? = addonManifest(typed)?.takeIf { url ->
-    url.toHttpUrlOrNull()?.let { it.isHttps && it.host == "pengu.uk" && it.username.isEmpty() && it.password.isEmpty() } == true
+/** Private add-on manifests must use HTTPS on the exact expected host. Do not log or embed their tokens. */
+private fun privateAddonManifest(typed: String, host: String): String? = addonManifest(typed)?.takeIf { url ->
+    url.toHttpUrlOrNull()?.let { it.isHttps && it.host == host && it.username.isEmpty() && it.password.isEmpty() } == true
 }
+
+fun penguManifest(typed: String): String? = privateAddonManifest(typed, "pengu.uk")
+fun plavioManifest(typed: String): String? = privateAddonManifest(typed, "hd.plavio.site")
 
 /** "stremio://host/…/manifest.json", a host or a configure page → its manifest's address; null if it can't be one. */
 fun addonManifest(typed: String): String? {

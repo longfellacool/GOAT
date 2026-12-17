@@ -37,6 +37,7 @@ class AppContainer(context: Context) {
     val db: AppDatabase by lazy { AppDatabase.create(appContext) }
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(org.imdtv.iptvtv.data.source.GoatServerDns())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build()

@@ -110,6 +110,12 @@ fun PlaylistPage(
                     if (url == null) vm.notice.value = addonError
                     else vm.addStremioAddonUrls(id, listOf(url))
                 }
+                EditRow(stringResource(R.string.goat_plavio_title), stringResource(R.string.goat_plavio_expl), null, "https://hd.plavio.site/",
+                    keyboard = androidx.compose.ui.text.input.KeyboardType.Password, secret = true) { typed ->
+                    val url = org.imdtv.iptvtv.data.source.plavioManifest(typed)
+                    if (url == null) vm.notice.value = addonError
+                    else vm.addStremioAddonUrls(id, listOf(url))
+                }
                 EditRow(stringResource(R.string.set_b_stremio_addon_another), "", null, "https://", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri) { typed ->
                     org.imdtv.iptvtv.data.source.addonManifest(typed)?.let { url -> vm.addStremioAddonUrls(id, listOf(url)) }
                 }

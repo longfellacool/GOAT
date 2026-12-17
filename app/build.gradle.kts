@@ -20,8 +20,8 @@ android {
         // 25: Fire Stick 4K 1st gen (Fire OS 6 = Android 7.1) said "problem parsing the package" at 26 (#30).
         minSdk = 25
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
     }
 
     // Release key, kept outside the repo: ~/.config/goat-iptv/keystore.properties (storeFile, storePassword, keyAlias,
@@ -93,6 +93,7 @@ dependencies {
     implementation(libs.datastore.preferences)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.hls)
+    implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.dash) // DASH (.mpd) streams: iptv-org's BBC channels and some providers
     implementation(libs.media3.ui)
     implementation(libs.media3.ffmpeg)

@@ -86,7 +86,7 @@ class XtreamSource(
     private fun logRefusal(url: okhttp3.HttpUrl, req: Request, resp: okhttp3.Response) {
         val body = runCatching { resp.peekBody(300).string() }.getOrDefault("").replace(Regex("\\s+"), " ")
             .let { if (username.isNotEmpty()) it.replace(username, "<user>") else it }.let { if (password.isNotEmpty()) it.replace(password, "<pass>") else it }
-        val server = runCatching { java.net.InetAddress.getAllByName(url.host).joinToString { it.hostAddress.orEmpty() } }.getOrDefault("?")
+        val server = runCatching { http.dns.lookup(url.host).joinToString { it.hostAddress.orEmpty() } }.getOrDefault("?")
         val boxV6 = runCatching { java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
             .any { it is java.net.Inet6Address && !it.isLinkLocalAddress && !it.isLoopbackAddress } }.getOrDefault(false)
         android.util.Log.w("Xtream", "HTTP ${resp.code} '${resp.message}' from ${url.host}:${url.port} [$server], box IPv6 ${if (boxV6) "yes" else "no"}, " +

@@ -263,7 +263,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A blank [name] keeps the automatic one: the URL's host. */
     fun save(type: ProviderType, url: String, username: String, password: String, epgUrls: String, userAgent: String, editing: ProviderEntity? = null, name: String = "") {
-        val trimmed = url.trim().trimEnd('/')
+        val managedXtream = type == ProviderType.XTREAM && (editing == null || org.imdtv.iptvtv.data.source.isGoatServer(editing.url))
+        val trimmed = if (managedXtream) org.imdtv.iptvtv.data.source.GOAT_SERVER_URL else url.trim().trimEnd('/')
+        if (type == ProviderType.XTREAM && (username.isBlank() || password.isBlank())) {
+            form.value = FormState(error = str(R.string.set_b_enter_user_pass))
+            return
+        }
         if (Uri.parse(trimmed).host.isNullOrEmpty()) {
             form.value = FormState(error = str(R.string.set_b_enter_full_url))
             return

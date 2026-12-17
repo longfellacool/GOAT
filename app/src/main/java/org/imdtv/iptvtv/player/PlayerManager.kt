@@ -36,6 +36,12 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+import org.imdtv.iptvtv.data.source.GoatServerDns
+import org.imdtv.iptvtv.data.source.usesGoatDns
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -73,6 +79,12 @@ internal fun readAheadFor(availRam: Long, maxHeap: Long): Long = minOf(availRam 
 /** The app's single ExoPlayer. Create and use on the main thread. */
 @OptIn(UnstableApi::class)
 class PlayerManager(private val context: Context) {
+    private val goatPlaybackHttp by lazy {
+        OkHttpClient.Builder().dns(GoatServerDns())
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .followRedirects(true).followSslRedirects(true).build()
+    }
     /** The mode [player] was built with. A change waits until the player is idle (spec §4.4). */
     var audioDecoder: AudioDecoder = AudioDecoder.SOFTWARE
         private set
@@ -396,9 +408,18 @@ class PlayerManager(private val context: Context) {
         // Headers on the link (M3U #EXTVLCOPT or Kodi "url|User-Agent=…") win over the playlist's user agent.
         val req = org.imdtv.iptvtv.data.source.streamRequest(address, userAgent, login)
         // Some providers send live streams in bursts ~10 s apart: Media3's 8 s default dropped the connection in each gap.
-        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000).setReadTimeoutMs(READ_TIMEOUT_MS)
-        req.headers["User-Agent"]?.let { http.setUserAgent(it) }
+        // Keep the established transport for unrelated playlists. GOAT's managed host must also
+        // use the app-local DNS mapping for playback, manifests and segment requests.
+        val http: HttpDataSource.Factory = if (usesGoatDns(req.url)) {
+            OkHttpDataSource.Factory(goatPlaybackHttp).apply {
+                req.headers["User-Agent"]?.let { setUserAgent(it) }
+            }
+        } else {
+            DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15_000).setReadTimeoutMs(READ_TIMEOUT_MS).apply {
+                    req.headers["User-Agent"]?.let { setUserAgent(it) }
+                }
+        }
         (req.headers - "User-Agent").takeIf { it.isNotEmpty() }?.let { http.setDefaultRequestProperties(it) }
         val spec = try { drm?.let(::drmSpec) } catch (e: DrmException) {
             return fail((e.uiText(context) ?: e.message!!), e, PlaybackException.ERROR_CODE_DRM_SCHEME_UNSUPPORTED)
@@ -415,9 +436,9 @@ class PlayerManager(private val context: Context) {
         val upstream = when {
             keepBytes > 0 && liveHls -> {
                 val meter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(context)
-                http.setTransferListener(meter)
+                val metered = androidx.media3.datasource.DataSource.Factory { http.createDataSource().apply { addTransferListener(meter) } }
                 lateinit var hls: HlsShift
-                hls = HlsShift(java.io.File(shiftDir, "${System.nanoTime()}"), http, android.net.Uri.parse(req.url), timeshiftMinutes * 60_000L, keepBytes,
+                hls = HlsShift(java.io.File(shiftDir, "${System.nanoTime()}"), metered, android.net.Uri.parse(req.url), timeshiftMinutes * 60_000L, keepBytes,
                     { meter.bitrateEstimate }, { handler.post { if (shift === hls) { Log.i(TAG, "live pause: not on this stream"); start() } } })
                 shift = hls.start()
                 androidx.media3.datasource.DataSource.Factory { hls.source() }
@@ -598,7 +619,7 @@ class PlayerManager(private val context: Context) {
     }.build()
 
     /** ClearKey keys from the playlist are answered locally; a licence server is asked with the stream's headers. */
-    private fun drmSessions(spec: DrmSpec, http: DefaultHttpDataSource.Factory): DrmSessionManagerProvider =
+    private fun drmSessions(spec: DrmSpec, http: HttpDataSource.Factory): DrmSessionManagerProvider =
         spec.keysJson?.let { keys ->
             DrmSessionManagerProvider {
                 DefaultDrmSessionManager.Builder().setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)

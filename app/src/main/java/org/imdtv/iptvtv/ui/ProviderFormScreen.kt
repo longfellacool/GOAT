@@ -57,6 +57,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import org.imdtv.iptvtv.data.db.ProviderEntity
 import org.imdtv.iptvtv.data.db.ProviderType
+import org.imdtv.iptvtv.data.source.GOAT_SERVER_URL
+import org.imdtv.iptvtv.data.source.isGoatServer
 
 /** Add a playlist, or edit [editId]'s URL, login and user agent (its EPG sources are managed in Settings). */
 @Composable
@@ -71,6 +73,8 @@ fun ProviderFormScreen(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.setting
 private fun ProviderForm(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.settings.SettingsViewModel, editing: ProviderEntity?) {
     val state by vm.form.collectAsState()
     var type by rememberSaveable { mutableStateOf(editing?.type ?: ProviderType.XTREAM) }
+    val managedXtream = editing == null || (editing.type == ProviderType.XTREAM && isGoatServer(editing.url))
+    val fixedServer = type == ProviderType.XTREAM && managedXtream
     var url by rememberSaveable { mutableStateOf(editing?.url.orEmpty()) }
     var user by rememberSaveable { mutableStateOf(editing?.username.orEmpty()) }
     var pass by rememberSaveable { mutableStateOf(editing?.password.orEmpty().substringBefore('\n')) }
@@ -99,8 +103,8 @@ private fun ProviderForm(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.setti
         fun f(key: String, label: String, value: String, secret: Boolean, vararg t: ProviderType) =
             org.imdtv.iptvtv.data.support.PhoneField(key, if (secret && edit) "$label ($keep)" else label, value, secret, t.map { it.name }.toSet())
         val x = ProviderType.XTREAM; val m = ProviderType.M3U; val st = ProviderType.STALKER
-        val fields = listOf(
-            f("xurl", stringResource(R.string.set_b_server_url), url.takeIf { type == x }.orEmpty(), false, x),
+        val fields = listOfNotNull(
+            if (managedXtream) null else f("xurl", stringResource(R.string.set_b_server_url), url.takeIf { type == x }.orEmpty(), false, x),
             f("murl", stringResource(R.string.set_b_playlist_url), url.takeIf { type == m }.orEmpty(), edit, m), // an M3U address often holds the login
             f("surl", stringResource(R.string.set_b_portal_url), url.takeIf { type == st }.orEmpty(), false, st),
             f("user", stringResource(R.string.set_b_username), user.takeIf { type == x }.orEmpty(), false, x),
@@ -123,7 +127,7 @@ private fun ProviderForm(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.setti
                 fun secret(k: String, old: String) = get(k).ifEmpty { if (edit) old else "" }
                 if (!edit) type = FORM_TYPES.find { it.name == form["type"] } ?: type
                 when (type) {
-                    ProviderType.XTREAM -> { url = get("xurl"); user = get("user"); pass = secret("pass", pass) }
+                    ProviderType.XTREAM -> { if (!managedXtream) url = get("xurl"); user = get("user"); pass = secret("pass", pass) }
                     ProviderType.M3U -> { url = secret("murl", url); epg = get("epg") }
                     ProviderType.PLEX, ProviderType.JELLYFIN, ProviderType.STREMIO, ProviderType.EMBY, ProviderType.SMB -> Unit // added under Media servers, never by this form
                     ProviderType.STALKER -> { url = get("surl"); user = secret("mac", user); pass = secret("serial", pass)
@@ -180,7 +184,13 @@ private fun ProviderForm(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.setti
                         }
                     }
                 }
-                FormField(stringResource(when (type) { ProviderType.XTREAM -> R.string.set_b_server_url; ProviderType.M3U -> R.string.set_b_playlist_url; ProviderType.PLEX, ProviderType.JELLYFIN, ProviderType.STREMIO, ProviderType.EMBY, ProviderType.SMB -> R.string.set_b_server_url; ProviderType.STALKER -> R.string.set_b_portal_url }),
+                if (fixedServer) {
+                    // A read-only address preserves the existing form layout without requiring DNS entry.
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(stringResource(R.string.set_b_server_url), color = LocalTheme.current.colors.muted, fontSize = 14.sp, modifier = Modifier.width(170.dp))
+                        Text(GOAT_SERVER_URL, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
+                    }
+                } else FormField(stringResource(when (type) { ProviderType.XTREAM -> R.string.set_b_server_url; ProviderType.M3U -> R.string.set_b_playlist_url; ProviderType.PLEX, ProviderType.JELLYFIN, ProviderType.STREMIO, ProviderType.EMBY, ProviderType.SMB -> R.string.set_b_server_url; ProviderType.STALKER -> R.string.set_b_portal_url }),
                     url, KeyboardType.Uri, modifier = if (editing != null) Modifier.focusRequester(start) else Modifier) { url = it }
                 if (type == ProviderType.STALKER) {
                     FormField(stringResource(R.string.set_b_mac_form), user, KeyboardType.Password) { user = it }
@@ -190,7 +200,7 @@ private fun ProviderForm(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.setti
                     FormField(stringResource(R.string.set_b_stb_model), model, KeyboardType.Password) { model = it }
                 } else if (type == ProviderType.XTREAM) {
                     // The password keyboard has the number row many providers' usernames need.
-                    FormField(stringResource(R.string.set_b_username), user, KeyboardType.Password) { user = it }
+                    FormField(stringResource(R.string.set_b_username), user, KeyboardType.Password, modifier = if (editing != null && fixedServer) Modifier.focusRequester(start) else Modifier) { user = it }
                     FormField(stringResource(R.string.set_b_password), pass, KeyboardType.Password, secret = true) { pass = it }
                 } else if (editing == null) {
                     FormField(stringResource(R.string.set_b_epg_urls), epg, KeyboardType.Uri) { epg = it }
@@ -202,7 +212,7 @@ private fun ProviderForm(vm: AppViewModel, settingsVm: org.imdtv.iptvtv.ui.setti
                     value = name.ifBlank { stringResource(R.string.set_b_automatic) }, initial = name, saveLabel = stringResource(R.string.set_b_confirm)) { name = it } // "Save" here read as the form's Save (user, 2026-11-15)
                 FormButton(stringResource(R.string.set_b_save), Modifier.fillMaxWidth().focusRequester(save)) {
                     val secret = if (type == ProviderType.STALKER) org.imdtv.iptvtv.data.source.StalkerLogin(user, pass, deviceId, deviceId2, model).packed().orEmpty() else pass
-                    vm.save(type, url, user, secret, epg, agent, editing, name)
+                    vm.save(type, if (fixedServer) GOAT_SERVER_URL else url, user, secret, epg, agent, editing, name)
                 }
                 // Below Save, not above it: a line above pushed Save off the bottom of the Stalker form.
                 state.error?.let {
