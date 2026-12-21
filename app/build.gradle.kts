@@ -20,8 +20,8 @@ android {
         // 25: Fire Stick 4K 1st gen (Fire OS 6 = Android 7.1) said "problem parsing the package" at 26 (#30).
         minSdk = 25
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.0.7"
+        versionCode = 9
+        versionName = "1.0.8"
     }
 
     // Release key, kept outside the repo: ~/.config/goat-iptv/keystore.properties (storeFile, storePassword, keyAlias,

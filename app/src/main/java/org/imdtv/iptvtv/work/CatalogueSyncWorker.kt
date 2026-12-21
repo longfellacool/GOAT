@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import org.imdtv.iptvtv.IptvApp
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.sync.withLock
@@ -24,6 +25,15 @@ class CatalogueSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         val c = (applicationContext as IptvApp).container
         var failed = false
         var synced = false
+        // The launch worker can run before the UI has registered its built-in playlist.
+        try {
+            c.providerRepository.ensureGoatedPlaylist()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = true
+            Log.w(TAG, "GOATED playlist registration failed", e)
+        }
         // 30 min early still counts: the periodic run may start a little before the period is up.
         val maxAge = c.settings.settings.first().playlistUpdateHours.hours - 30.minutes
         for (p in c.db.providerDao().all()) {

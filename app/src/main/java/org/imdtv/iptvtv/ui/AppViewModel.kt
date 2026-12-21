@@ -113,10 +113,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .collect { org.imdtv.iptvtv.work.CatalogueSyncWorker.schedule(getApplication(), it) }
         }
         viewModelScope.launch {
+            // Register the built-in playlist before choosing the first screen or starting guide refresh.
+            try {
+                c.providerRepository.ensureGoatedPlaylist()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("AppViewModel", "GOATED playlist registration failed", e)
+            }
             // Off: still collapse a backlog of queued runs left by 0.5.1 and older.
             EpgRefreshWorker.runNow(getApplication(), automatic = true, backlogOnly = !c.settings.settings.first().epgUpdateOnStart)
-        }
-        viewModelScope.launch {
             c.watchNext
             val link = homeCard.also { homeCard = null }
             val active = c.providerRepository.activeProviderId.first()

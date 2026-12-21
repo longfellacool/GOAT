@@ -14,6 +14,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import android.util.Log
 import androidx.room.withTransaction
 import kotlinx.coroutines.CancellationException
@@ -41,6 +42,22 @@ class ProviderRepository(
     private val afterSync: suspend (Long) -> Unit = {},
 ) {
     private val activeKey = longPreferencesKey("active_provider_id")
+    private val goatedInstalledKey = booleanPreferencesKey("goated_playlist_installed_v108")
+    private val goatedInstallLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Seed the built-in free playlist on the first launch after install/update, never again after deletion. */
+    suspend fun ensureGoatedPlaylist(): Unit = goatedInstallLock.withLock {
+        if (prefs.data.first()[goatedInstalledKey] == true) return@withLock
+        if (db.providerDao().all().none(GoatedPlaylist::matches)) {
+            // Preserve the current playlist, including an implicit selection on older installations.
+            val previous = activeProviderId.first()
+            if (previous != null) setActive(previous)
+            val id = add(GoatedPlaylist.provider())
+            if (previous == null) setActive(id)
+        }
+        // Mark only after the DB insert succeeds; a restart between these writes deduplicates by URL.
+        prefs.edit { it[goatedInstalledKey] = true }
+    }
 
     /**
      * A stored id whose playlist is gone (a crash between delete and the switch) reads as the first playlist left.
