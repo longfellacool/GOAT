@@ -57,6 +57,7 @@ import org.imdtv.iptvtv.data.sports.EventKind
 import org.imdtv.iptvtv.data.sports.Game
 import org.imdtv.iptvtv.data.sports.KeyEvent
 import org.imdtv.iptvtv.data.sports.GameState
+import org.imdtv.iptvtv.data.sports.WatchEvidence
 import org.imdtv.iptvtv.data.sports.Player
 import org.imdtv.iptvtv.data.sports.Sport
 import org.imdtv.iptvtv.data.sports.StatLine
@@ -81,10 +82,16 @@ fun MatchScreen(vm: SportsViewModel, live: LiveViewModel, game: Game, onFull: (C
     val fetched = vm.match.collectAsState().value.let { f -> if (spoilerFree && f != null) f.copy(value = f.value.spoilerFree()) else f }
     val failed by vm.matchFailed.collectAsState()
     val strip by live.strip.collectAsState()
-    val watch by produceState(emptyList<OnTv>(), game.id) { value = vm.whereToWatch(game, strip) }
     val firstWatch = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
     val m = fetched?.value
-    val g = m?.game ?: if (spoilerFree) game.spoilerFree() else game
+    val g = m?.game?.takeIf { it.id == game.id } ?: if (spoilerFree) game.spoilerFree() else game
+    val watchResult by produceState<List<OnTv>?>(null, g.id, g.state, g.broadcasts, strip) {
+        while (true) {
+            value = vm.whereToWatch(g, strip)
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }
+    val watch = watchResult.orEmpty()
     Box(Modifier.sportsBackground()) {
         when {
             m == null && !failed -> Spinner(Modifier.align(Alignment.Center), 24.dp, colors.muted)
@@ -112,6 +119,8 @@ fun MatchScreen(vm: SportsViewModel, live: LiveViewModel, game: Game, onFull: (C
                     // Nothing else on the page takes focus: start (and come back from full screen) on the first channel.
                     LaunchedEffect(Unit) { runCatching { firstWatch.requestFocus() } }
                 }
+                if (g.state != GameState.POST && watchResult != null && watch.isEmpty()) Text(
+                    stringResource(R.string.sports_watch_no_matches), fontSize = 12.sp, color = colors.muted)
                 if (g.race != null) {
                     LaunchedEffect(Unit) { vm.loadDriverTeams() }
                     val driverTeams by vm.driverTeams.collectAsState()
@@ -284,11 +293,19 @@ fun colour(hex: String?): Color? = hex?.toLongOrNull(16)?.let { Color(0xFF000000
 private fun WatchCard(tv: OnTv, modifier: Modifier, onWatch: () -> Unit) = FocusBox(onWatch, modifier) { f ->
     val colors = LocalTheme.current.colors
     val now = tv.liveAt(System.currentTimeMillis())
-    // A button named after the channel: a red dot when it's on now, else its start time.
-    Row(Modifier.clip(RoundedCornerShape(15.dp)).background(if (f) Color.White else colors.cell).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    // The red dot means the guide matches the fixture now, not that the stream itself was inspected.
+    val label = when (tv.evidence) {
+        WatchEvidence.GUIDE -> if (now) stringResource(R.string.sports_guide_match_now) else stringResource(R.string.sports_guide_match_at, clockTime(tv.p.start))
+        WatchEvidence.EVENT_NAME -> stringResource(R.string.sports_event_name_candidate)
+        WatchEvidence.BROADCAST -> stringResource(R.string.sports_broadcast_candidate)
+        WatchEvidence.CATEGORY -> stringResource(R.string.sports_category_candidate, tv.category.orEmpty())
+    }
+    Row(Modifier.clip(RoundedCornerShape(15.dp)).background(if (f) Color.White else colors.cell).padding(horizontal = 14.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         if (now) Box(Modifier.padding(end = 6.dp).size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFFFF3B3B)))
-        Text(tv.ch.name + if (now) "" else "  " + clockTime(tv.p.start), fontSize = 13.sp, fontWeight = FontWeight.Medium,
-            color = if (f) colors.onFocus else Color.White, maxLines = 1)
+        Column {
+            Text(tv.ch.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (f) colors.onFocus else Color.White, maxLines = 1)
+            Text(label, fontSize = 10.sp, color = if (f) colors.onFocus else colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

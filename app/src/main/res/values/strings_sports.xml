@@ -108,4 +108,11 @@
     <string name="sports_sport_aussie_rules">Australian rules</string>
     <string name="sports_sport_tennis">Tennis</string>
     <string name="sports_no_team_list">This sport has no teams to follow.</string>
+    <string name="sports_guide_match_now">Guide match · now</string>
+    <string name="sports_guide_match_at">Guide match · %1$s</string>
+    <string name="sports_event_name_candidate">Event name · check feed</string>
+    <string name="sports_broadcast_candidate">Listed broadcaster · check feed</string>
+    <string name="sports_category_candidate">%1$s · check feed</string>
+    <string name="sports_watch_unconfirmed">No guide-confirmed channel · open match for possible feeds</string>
+    <string name="sports_watch_no_matches">No matching playlist feeds found. Try refreshing the playlist and TV guide.</string>
 </resources>
