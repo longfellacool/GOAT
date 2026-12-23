@@ -81,10 +81,11 @@ import org.imdtv.iptvtv.ui.live.rememberGuideState
 import org.imdtv.iptvtv.ui.onLongOk
 import org.imdtv.iptvtv.ui.settings.SettingsGroup
 import org.imdtv.iptvtv.ui.vod.VodItem
+import org.imdtv.iptvtv.ui.vod.detailKey
 import org.imdtv.iptvtv.ui.vod.VodViewModel
 
-private val CLOCK = DateTimeFormatter.ofPattern("d/M H:mm")
-private val CLOCK12 = DateTimeFormatter.ofPattern("d/M h.mma", Locale.UK)
+private val CLOCK get() = DateTimeFormatter.ofPattern(org.imdtv.iptvtv.ui.shortDatePattern() + " H:mm")
+private val CLOCK12 get() = DateTimeFormatter.ofPattern(org.imdtv.iptvtv.ui.shortDatePattern() + " " + org.imdtv.iptvtv.ui.clock12Pattern(), Locale.UK)
 private val ICONS = mapOf(XmbColumn.SETTINGS to R.drawable.ic_tab_settings, XmbColumn.SEARCH to R.drawable.ic_tab_search, XmbColumn.LIVE to R.drawable.ic_tab_live,
     XmbColumn.MOVIES to R.drawable.ic_tab_movies, XmbColumn.SERIES to R.drawable.ic_tab_series, XmbColumn.RECORDINGS to R.drawable.ic_tab_recordings)
 private val LABELS = mapOf(XmbColumn.SETTINGS to R.string.vod_nav_settings, XmbColumn.SEARCH to R.string.vod_nav_search, XmbColumn.LIVE to R.string.vod_nav_live,
@@ -112,7 +113,7 @@ fun XmbScreen(
     // Six columns need a little less room each to fit the screen.
     val colW = if (columns.size > 5) 135.dp else COL_W
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as org.imdtv.iptvtv.IptvApp
-    val recordings by remember { app.container.recordings.observe() }.collectAsState(emptyList())
+    val recordings = org.imdtv.iptvtv.recording.rememberRecordingRows().orEmpty()
     var recordingMenu by remember { mutableStateOf<org.imdtv.iptvtv.recording.RecordingEntity?>(null) }
     LaunchedEffect(recordingOn) { if (!recordingOn && live.xmb.column == XmbColumn.RECORDINGS) live.xmb = XmbState(column = XmbColumn.LIVE) }
     LaunchedEffect(org.imdtv.iptvtv.ui.vodTabsOn) { if (!org.imdtv.iptvtv.ui.vodTabsOn && (live.xmb.column == XmbColumn.MOVIES || live.xmb.column == XmbColumn.SERIES)) live.xmb = XmbState(column = XmbColumn.LIVE) }
@@ -149,7 +150,7 @@ fun XmbScreen(
         if (s.total > s.items.size) stringResource(R.string.vod_search_count_of, s.items.size, s.total) else "${s.total}"
     }
     val items: List<String> = when (x.column) {
-        XmbColumn.SETTINGS -> SettingsGroup.entries.map { androidx.compose.ui.res.stringResource(it.labelRes) }
+        XmbColumn.SETTINGS -> org.imdtv.iptvtv.ui.settings.settingsGroups(home = false).map { androidx.compose.ui.res.stringResource(it.labelRes) }
         XmbColumn.LIVE -> rail.orEmpty().map { it.entry.titleText() }
         XmbColumn.RECORDINGS -> recordings.map { r -> listOf(r.title, recordingStatus(app, r)).filter { it.isNotEmpty() }.joinToString(" · ") }
         XmbColumn.SEARCH -> listOf(if (query.isEmpty()) searchPlaceholder else searchLabel) + searchSections.mapIndexed { i, t ->
@@ -210,7 +211,7 @@ fun XmbScreen(
 
     val click = {
         when {
-            !inFolder && x.column == XmbColumn.SETTINGS -> SettingsGroup.entries.getOrNull(x.item)?.let(onSettings)
+            !inFolder && x.column == XmbColumn.SETTINGS -> org.imdtv.iptvtv.ui.settings.settingsGroups(home = false).getOrNull(x.item)?.let(onSettings)
             !inFolder && x.column == XmbColumn.RECORDINGS -> recordingMenu = recordings.getOrNull(x.item)
             !inFolder && x.column == XmbColumn.SEARCH && x.item == 0 -> { editing = true }
             onVodBar -> { editing = true }
@@ -226,9 +227,10 @@ fun XmbScreen(
     }
 
     var screen by remember { mutableStateOf(Size.Zero) }
+    val bg = org.imdtv.iptvtv.ui.theme.LocalTheme.current.colors.bg // #86: a colour change re-rasterises the backdrop
     Box(
         Modifier.fillMaxSize().onSizeChanged { screen = Size(it.width.toFloat(), it.height.toFloat()) }
-            .drawWithCache { val img = waveBitmap(this, size); onDrawBehind { drawImage(img) } }
+            .drawWithCache { val img = waveBitmap(this, size, bg); onDrawBehind { drawImage(img) } }
             .focusRequester(focus).onFocusChanged { onFocused(it.hasFocus) }
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown || editing) return@onPreviewKeyEvent false
@@ -339,8 +341,7 @@ fun XmbScreen(
                         Box(Modifier.size(150.dp, 225.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x26FFFFFF))) {
                             v.poster?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }
-                        Text(details[v.id]?.plot.orEmpty(), fontSize = 13.sp, lineHeight = 18.sp, color = Color.White, maxLines = 6,
-                            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                        org.imdtv.iptvtv.ui.ScrollingText(details[v.detailKey]?.plot.orEmpty(), maxLines = 6, fontSize = 13.sp, lineHeight = 18.sp, color = Color.White, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }

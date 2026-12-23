@@ -55,6 +55,7 @@ import org.imdtv.iptvtv.R
 import org.imdtv.iptvtv.ui.FocusBox
 import org.imdtv.iptvtv.ui.vod.Poster
 import org.imdtv.iptvtv.ui.vod.VodItem
+import org.imdtv.iptvtv.ui.vod.detailKey
 import org.imdtv.iptvtv.ui.vod.VodViewModel
 
 private val CARD_TEXT = Color(0xFF1A3A0E)
@@ -81,8 +82,8 @@ fun XcubeVod(vm: VodViewModel, card: XcubeCard, onOpen: (VodItem) -> Unit, onUse
         if (selected == null) cats.firstOrNull()?.category?.takeIf { it.kind == kind }?.let { vm.gridCategory.value = it }
     }
     val item = focused?.takeIf { f -> shown.any { it.id == f.id } } ?: shown.firstOrNull()
-    val d = item?.let { details[it.id] }
-    LaunchedEffect(item?.id) { item?.let(vm::loadDetail) }
+    val d = item?.let { details[it.detailKey] }
+    LaunchedEffect(item?.detailKey) { item?.let(vm::loadDetail) }
     // Back from the detail page lands on the poster that was opened.
     val restoreId = remember { focused?.id.takeUnless { card.arrivedBySwitch } } // switched to: the card keeps focus
     val restore = remember { FocusRequester() }
@@ -118,8 +119,7 @@ fun XcubeVod(vm: VodViewModel, card: XcubeCard, onOpen: (VodItem) -> Unit, onUse
                 Box(Modifier.fillMaxWidth().height(118.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x33000000))) {
                     d?.backdrop?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                 }
-                Text(d?.plot.orEmpty(), fontSize = 12.sp, lineHeight = 16.sp, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 5.dp))
+                org.imdtv.iptvtv.ui.ScrollingText(d?.plot.orEmpty(), maxLines = 3, fontSize = 12.sp, lineHeight = 16.sp, color = Color.White, modifier = Modifier.padding(top = 5.dp))
             }
         }
         Row(Modifier.fillMaxSize().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {

@@ -93,6 +93,8 @@ enum class ChannelPage(@StringRes val titleRes: Int, @StringRes val explanationR
     APPEARANCE_VOD(R.string.set_b_movies_series, R.string.set_a_page_vod_expl, "Movies & Series", "Rows and titles"),
     PARENTAL(R.string.set_b_parental, R.string.set_b_parental_expl, "Parental controls", "A PIN for rated programmes and locked categories"),
     DATE_TIME(R.string.set_a_page_date_time, R.string.set_a_page_date_time_expl, "Date and time", "The clock and date at the top of the screen, and in the player", parent = APPEARANCE_APP),
+    TMDB(R.string.addons_tmdb_on, R.string.addons_tmdb_on_expl, "TMDB ratings", "Each movie's and series' TMDB score on its page"),
+    TOP_MENU(R.string.set_a_page_top_menu, R.string.set_a_page_top_menu_expl, "Top Menu", "Tabs, their order and names, and how the menu looks", parent = APPEARANCE_APP),
 }
 
 @Composable
@@ -114,8 +116,10 @@ private fun ChannelsPageRows(vm: SettingsViewModel, first: FocusRequester, opene
     val logos = ChannelPage.CHANNEL_LOGOS
     // Scrolls: in short themes (Xcube) the rows below Channel logos were out of reach.
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SettingsHeading(R.string.set_h_manage, top = false)
         val manage = ChannelPage.MANAGE_CHANNELS
         SettingRow(stringResource(manage.titleRes), stringResource(manage.explanationRes), "›", Modifier.focusRequester(first).focusRequester(openers.getValue(manage))) { onOpen(manage) }
+        SettingsHeading(R.string.set_h_merging)
         // On: Merge options › appears (Merge across, Merge by, Playlists), so all of them hide at once when it's off.
         // Spinner while a merge run works in the background (about 10 s for a 46k-channel playlist on a Chromecast).
         val merging by vm.merging.collectAsState()
@@ -126,12 +130,16 @@ private fun ChannelsPageRows(vm: SettingsViewModel, first: FocusRequester, opene
             val opts = ChannelPage.MERGE_OPTIONS
             SettingRow(stringResource(opts.titleRes), stringResource(opts.explanationRes), "›", Modifier.focusRequester(openers.getValue(opts))) { onOpen(opts) }
         }
+        SettingsHeading(R.string.set_h_logos_names)
         SettingRow(stringResource(logos.titleRes), stringResource(logos.explanationRes), s.logoOrder.map { it.short() }.joinToString(" → ") + "  ›",
             Modifier.focusRequester(openers.getValue(logos)), matching) { onOpen(logos) }
         val names = ChannelPage.CHANNEL_NAME_CLEANUP
         SettingRow(stringResource(names.titleRes), stringResource(names.explanationRes), strip.ifBlank { stringResource(R.string.set_a_none) }, Modifier.focusRequester(openers.getValue(names))) { onOpen(names) }
         SwitchRow(stringResource(R.string.set_a_remove_symbols), stringResource(R.string.set_a_remove_symbols_expl), s.removeNameSymbols) { on ->
             vm.update { it.copy(removeNameSymbols = on) }
+        }
+        SwitchRow(stringResource(R.string.set_a_capitalise), stringResource(R.string.set_a_capitalise_expl), s.capitaliseNames) { on ->
+            vm.update { it.copy(capitaliseNames = on) }
         }
         SwitchRow(stringResource(R.string.set_a_hide_header), stringResource(R.string.set_a_hide_header_expl), s.hideHeaderChannels) { on ->
             vm.update { it.copy(hideHeaderChannels = on) }
@@ -157,10 +165,19 @@ fun ChannelPageView(
             ChannelPage.OPEN_LOGOS -> { BackHandler(onBack = onClose); OpenLogosPage(vm, first) }
             ChannelPage.CATEGORIES -> {
                 BackHandler(onBack = onClose)
-                PageRows(listOf(ChannelPage.LANGUAGES, ChannelPage.YOUR_CATEGORIES, ChannelPage.PROVIDER_CATEGORIES, ChannelPage.CATEGORY_NAME_CLEANUP), vm, first, openers, onOpen)
-                val s by vm.settings.collectAsState()
-                SwitchRow(stringResource(R.string.set_a_recently_watched), stringResource(R.string.set_a_recently_watched_expl), s.showRecent) { on -> vm.update { it.copy(showRecent = on) } }
-                SwitchRow(stringResource(R.string.set_a_rail_hold_jump), stringResource(R.string.set_a_rail_hold_jump_expl), s.railHoldJump) { on -> vm.update { it.copy(railHoldJump = on) } }
+                // Its own scroll: the last row was cut off and out of reach on 1080p boxes (email 11 Dec).
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SettingsHeading(R.string.set_h_manage, top = false)
+                    PageRows(listOf(ChannelPage.LANGUAGES, ChannelPage.YOUR_CATEGORIES, ChannelPage.PROVIDER_CATEGORIES, ChannelPage.CATEGORY_NAME_CLEANUP), vm, first, openers, onOpen)
+                    val s by vm.settings.collectAsState()
+                    SettingsHeading(R.string.set_h_category_list)
+                    SwitchRow(stringResource(R.string.set_a_recently_watched), stringResource(R.string.set_a_recently_watched_expl), s.showRecent) { on -> vm.update { it.copy(showRecent = on) } }
+                    SwitchRow(stringResource(R.string.set_a_categories_az), stringResource(R.string.set_a_categories_az_expl), s.categoriesAz) { on -> vm.update { it.copy(categoriesAz = on) } }
+                    SwitchRow(stringResource(R.string.set_a_rail_other_playlists), stringResource(R.string.set_a_rail_other_playlists_expl), s.railOtherPlaylists) { on -> vm.update { it.copy(railOtherPlaylists = on) } }
+                    SwitchRow(stringResource(R.string.set_a_global_groups), stringResource(R.string.set_a_global_groups_expl), s.globalGroups) { on -> vm.update { it.copy(globalGroups = on) } }
+                    SwitchRow(stringResource(R.string.set_a_fav_per_playlist), stringResource(R.string.set_a_fav_per_playlist_expl), s.favouritesPerPlaylist) { on -> vm.update { it.copy(favouritesPerPlaylist = on) } }
+                    if (!s.autoGuide) SwitchRow(stringResource(R.string.set_a_genre_groups), stringResource(R.string.set_a_genre_groups_expl), s.genreGroups) { on -> vm.update { it.copy(genreGroups = on) } }
+                }
             }
             ChannelPage.PROVIDER_CATEGORIES -> { BackHandler(onBack = onClose); PageRows(listOf(ChannelPage.LIVE_CATEGORIES, ChannelPage.MOVIE_CATEGORIES, ChannelPage.SERIES_CATEGORIES), vm, first, openers, onOpen) }
             ChannelPage.LIVE_CATEGORIES -> CategoryListPage(vm, Kind.LIVE, first, onClose)
@@ -174,9 +191,11 @@ fun ChannelPageView(
             ChannelPage.MANAGE_CHANNELS -> ManageChannelsPage(vm, first, onClose)
             ChannelPage.MERGE_OPTIONS -> { BackHandler(onBack = onClose); MergeOptionsPage(vm, first, openers, onOpen) }
             ChannelPage.MERGE_PLAYLISTS -> { BackHandler(onBack = onClose); MergePlaylistsPage(vm, first) }
-            ChannelPage.SUBTITLES -> { BackHandler(onBack = onClose); SubtitleRows(vm, first) }
-            ChannelPage.PARENTAL -> { BackHandler(onBack = onClose); ParentalRows(vm, first) }
-            ChannelPage.DATE_TIME -> { BackHandler(onBack = onClose); DateTimeRows(vm, first) }
+            ChannelPage.SUBTITLES -> { BackHandler(onBack = onClose); Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { SubtitleRows(vm, first) } } // its own scroll, as #122
+            ChannelPage.PARENTAL -> { BackHandler(onBack = onClose); Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { ParentalRows(vm, first) } } // #141/#142 rows: its own scroll, as #122
+            ChannelPage.DATE_TIME -> { BackHandler(onBack = onClose); Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { DateTimeRows(vm, first) } } // its own scroll: the player clock row was cut off below the screen
+            ChannelPage.TMDB -> { BackHandler(onBack = onClose); Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) { AddonsRows(vm, first) } }
+            ChannelPage.TOP_MENU -> { BackHandler(onBack = onClose); TopMenuRows(vm, first) }
             ChannelPage.APPEARANCE_APP -> { BackHandler(onBack = onClose); AppearanceAppRows(vm, first, openers, onOpen) }
             ChannelPage.APPEARANCE_LIVE -> { BackHandler(onBack = onClose); AppearanceLiveRows(vm, first) }
             ChannelPage.APPEARANCE_VOD -> { BackHandler(onBack = onClose); AppearanceVodRows(vm, first) }
@@ -224,7 +243,11 @@ private fun CategoryListPage(vm: SettingsViewModel, kind: Kind, first: FocusRequ
     var movedFrom by remember { mutableStateOf(0) }
     BackHandler(enabled = moving == null, onBack = onClose)
     val list = rememberLazyListState()
-    val movingIndex = rows.indexOfFirst { it.category.id == moving }
+    // Movies and series list every playlist that has them: a heading per playlist when there's more than one.
+    val names = vm.providers.collectAsState().value.associate { it.id to it.name }
+    val entries: List<Any> = rows.groupBy { it.category.providerId }.let { g ->
+        if (g.size < 2) rows else g.flatMap { (id, l) -> listOf<Any>(id to names[id].orEmpty()) + l } }
+    val movingIndex = entries.indexOfFirst { it is CategoryRow && it.category.id == moving }
     // Keep the row being moved on screen (+2 for the Show all / Hide all rows above it).
     LaunchedEffect(movingIndex) {
         if (movingIndex < 0) return@LaunchedEffect
@@ -238,7 +261,9 @@ private fun CategoryListPage(vm: SettingsViewModel, kind: Kind, first: FocusRequ
         modifier = Modifier.onFocusChanged { if (!it.hasFocus && moving == null) scope.launch { list.scrollToItem(0) } }) {
         item { SettingRow(stringResource(R.string.set_a_show_all), stringResource(when (kind) { Kind.LIVE -> R.string.set_a_show_all_live; Kind.MOVIE -> R.string.set_a_show_all_movies; Kind.SERIES -> R.string.set_a_show_all_series }), null, Modifier.focusRequester(first)) { pending.clear(); vm.setAllHidden(false) } }
         item { SettingRow(stringResource(R.string.set_a_hide_all), stringResource(when (kind) { Kind.LIVE -> R.string.set_a_hide_all_live; Kind.MOVIE -> R.string.set_a_hide_all_movies; Kind.SERIES -> R.string.set_a_hide_all_series }), null) { pending.clear(); vm.setAllHidden(true) } }
-        items(rows, key = { it.category.id }) { r ->
+        items(entries, key = { if (it is CategoryRow) it.category.id else "h${(it as Pair<*, *>).first}" }) { e ->
+            if (e !is CategoryRow) { Text((e as Pair<*, *>).second as String, fontSize = 15.sp, color = Color.White, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp)); return@items }
+            val r = e
             val cat = r.category
             val isMoving = moving == cat.id
             // Shown at once: the write can queue behind a playlist sync or guide import for a while (user bug, 2026-11-12).
@@ -325,7 +350,7 @@ private fun ManageChannelsPage(vm: SettingsViewModel, first: FocusRequester, onC
     val channels = by?.let { vm.sorted(stored, it) } ?: stored
     var sortOpen by remember(cat.id) { mutableStateOf(false) }
     var toManual by remember(cat.id) { mutableStateOf<org.imdtv.iptvtv.data.db.ChannelEntity?>(null) }
-    val strip = org.imdtv.iptvtv.data.catalogue.channelStrip(vm.nameStrip.collectAsState().value, vm.settings.collectAsState().value.removeNameSymbols)
+    val strip = org.imdtv.iptvtv.data.catalogue.channelStrip(vm.nameStrip.collectAsState().value, vm.settings.collectAsState().value.removeNameSymbols, vm.settings.collectAsState().value.capitaliseNames)
     // Default: OK shows/hides one channel, hold OK moves it. "Select channels" switches to ticking many, then Save changes.
     var selecting by remember(cat.id) { mutableStateOf(false) }
     val selected = remember(cat.id) { androidx.compose.runtime.mutableStateListOf<Long>() }

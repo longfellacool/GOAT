@@ -60,6 +60,10 @@ data class OnTv(val ch: ChannelEntity, val p: GuideProgramme, val evidence: Watc
 /** Two copies of a channel name can be the same channel unless both name a country and they differ ("VIP:" names none). */
 internal fun sameCountry(a: String?, b: String?) = a == null || b == null || a == b
 
+private val RADIO = Regex("""\bradio\b|\btalk\s?sport\b""", RegexOption.IGNORE_CASE)
+/** Sound only, and its commentary runs ahead of every TV picture: offered for a game after the TV channels. */
+internal fun isRadio(name: String) = RADIO.containsMatchIn(name)
+
 /** The preview pane: a game, and the channel playing it (null = the score card). */
 data class Pane(val game: Game, val tv: OnTv?, val looked: Boolean)
 
@@ -98,6 +102,9 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The sports Games shows: the one picked, or all of them. */
     fun gameSports(s: AppSettings = settings.value): List<Sport> = if (s.sportsSport == ALL_SPORTS) Sport.entries.filter { it.key in s.sports } else listOf(sport(s))
+
+    /** Today's games from SportsHub's last saved fetch: no network, no channel lookups (Home's event check). */
+    suspend fun savedToday(): List<Game> = espn.day(dayLeagues(gameSports()), LocalDate.now(), cacheOnly = true)?.value.orEmpty()
 
     fun leagues(s: Sport) = LEAGUES.filter { it.sport == s }
 
@@ -216,7 +223,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     private val watchGuide = GuideRepository(c.db)
 
     /** The automatic preview must never open an unconfirmed category, broadcaster or event-name guess. */
-    suspend fun onTv(g: Game, strip: List<String>): OnTv? = whereToWatch(g, strip).firstOrNull { it.evidence == WatchEvidence.GUIDE }
+    suspend fun onTv(g: Game, strip: List<String>): OnTv? = whereToWatch(g, strip).firstOrNull { it.evidence == WatchEvidence.GUIDE && !isRadio(it.ch.name) }
 
     private inline fun <T> searchOrEmpty(block: () -> List<T>): List<T> =
         try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
@@ -284,12 +291,12 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         }
         val allowed = rows.mapTo(HashSet()) { it.id }
         val channels = candidates.filter { it in allowed }.chunked(800).flatMap { c.db.channelDao().byIds(it) }
-            .filter { !it.hidden && !it.parentalLock && !isHeaderChannel(it.name) }
+            .filter { !it.hidden && !it.parentalLock && !isHeaderChannel(it.name) && !Regex("""^\W*(ended|end)\b""", RegexOption.IGNORE_CASE).containsMatchIn(it.name) }
         if (channels.isEmpty()) return@withContext emptyList()
 
         // Read each candidate's own guide, not a similarly named channel's guide. A title must identify the
         // fixture/session, or a generic league programme must have a specific matchup in its description.
-        val programmes = watchGuide.programmes(pid, channels, at, at + 10 * 60_000 + 1)
+        val programmes = watchGuide.programmes(channels, at, at + 10 * 60_000 + 1)
         val lang = org.imdtv.iptvtv.data.catalogue.tvLanguage()
         val home = java.util.Locale.getDefault().country
         data class Ranked(val tv: OnTv, val rank: Int, val place: Int)
@@ -321,7 +328,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             val p = matching ?: GuideProgramme(ch.name, null, null, g.start, maxOf(usualEnd(g), at + 60_000L), fromName = true)
             result += Ranked(OnTv(ch, p, evidence, if (g.timed) g.start else now, cat?.name), rank ?: 2, place)
         }
-        val ordered = result.sortedWith(compareBy<Ranked>({ it.tv.evidence.ordinal }, { it.tv.p.start > at }, { it.rank }, { it.place }, { it.tv.ch.name }))
+        val ordered = result.sortedWith(compareBy<Ranked>({ isRadio(it.tv.ch.name) }, { it.tv.evidence.ordinal }, { it.tv.p.start > at }, { it.rank }, { it.place }, { it.tv.ch.name }))
         // When no matchup is identified, expose a bounded set of likely league feeds to inspect manually.
         // Never present every NFL/NBA channel as though they were all playing the same game.
         val specific = ordered.filter { it.tv.evidence != WatchEvidence.CATEGORY }

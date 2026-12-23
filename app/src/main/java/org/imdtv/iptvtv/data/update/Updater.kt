@@ -52,14 +52,15 @@ fun isNewer(tag: String, current: String): Boolean {
         val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
         if (x != y) return x > y
     }
-    return false
+    return '-' in current && '-' !in tag // a beta ("1.3.0-beta1") is offered the finished 1.3.0
 }
 
 /**
  * One-click updates from GitHub Releases: the latest release's GOAT.apk goes to Android's installer, which asks
  * the user to confirm (and, the first time, to allow installs from GOAT). Releases must keep the same signing key.
  */
-class Updater(private val context: Context, private val http: OkHttpClient, private val json: Json, private val prefs: DataStore<Preferences>) {
+class Updater(private val context: Context, private val http: OkHttpClient, private val json: Json, private val prefs: DataStore<Preferences>,
+              /** Writes a backup and says where (null: nothing to back up), before the download (#195). */ private val backup: suspend () -> String? = { null }) {
     val available = MutableStateFlow<Update?>(null)
     /** The update prompt is open. Opens by itself once per version; About › Version opens it any time. */
     val prompt = MutableStateFlow(false)
@@ -111,6 +112,14 @@ class Updater(private val context: Context, private val http: OkHttpClient, priv
         error.value = null
         val file = File(context.cacheDir, APK_NAME)
         try {
+            // #195: an update that wipes the app's data (a signing clash forcing a reinstall) leaves this to restore.
+            progress.value = context.getString(R.string.set_b_backing_up)
+            val saved = try { backup() } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w("Updater", "Backup before update failed", e)
+                context.getString(R.string.set_b_backup_failed_updating)
+            }
+            if (saved != null) { progress.value = saved; kotlinx.coroutines.delay(2_500) } // long enough to read where it went
             progress.value = context.getString(R.string.set_b_downloading)
             val digest = MessageDigest.getInstance("SHA-256")
             http.newCall(Request.Builder().url(u.apkUrl).build()).execute().use { r ->

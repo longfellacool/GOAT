@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package org.imdtv.iptvtv.ui.live
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.composed
 import org.imdtv.iptvtv.ui.onSwipe
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,6 +84,8 @@ data class GridStyle(
     val rowDividers: Boolean = false,
     /** Flat cells with slightly rounded corners and a small gap instead of touching (Glass, Liquid). */
     val roundedCells: Boolean = false,
+    /** Celestial Q (Sky Q photo, 15 Dec): thin lines between programmes, the focused channel a lighter band to the cell's edge, no gap before the programmes. */
+    val sky: Boolean = false,
     /** Set by [forGuide]: scales the guide's fonts to the row height; [lines] is the max lines for names and titles. */
     val textScale: Float = 1f, val lines: Int = 1,
 ) {
@@ -109,12 +112,20 @@ fun GridStyle.forGuide(multiLine: Boolean, epgScale: Float = 1f): GridStyle {
     val fit = (h - 2) / 33.6f // two lines of 14sp at 1.2 line height
     val two = multiLine && fit >= .7f
     // EPG text size, capped at what one line of the row holds (the 1f case is the old coerceIn(.65f, 1f)).
-    val shrink = minOf(epgScale, (h - 4) / 17.5f).coerceAtLeast(.65f)
+    val shrink = minOf(epgScale * (if (sky) 1.2f else 1f), (h - 4) / 17.5f).coerceAtLeast(.65f) // Sky Q's guide text is larger
     return copy(textScale = if (two) minOf(shrink, fit) else shrink, lines = if (two) 2 else 1)
 }
 
-/** Wide channel names (#20): twice the channel column; the programmes give up that width, so the grid's width stays the same. */
-fun GridStyle.wideChannels() = copy(channelCol = channelCol * 2, dpPerMin = (dpPerMin * windowMin - channelCol) / windowMin)
+/**
+ * Guide text takes the font's own line height. The TV theme's 24sp body line height made 2 lines of 14sp text need
+ * about 41dp, so multi-line names fell back to 1 line in rows [forGuide] had sized for two (#130). One line looks the same.
+ */
+@Composable
+fun GuideLines(content: @Composable () -> Unit) =
+    CompositionLocalProvider(androidx.tv.material3.LocalTextStyle provides androidx.tv.material3.LocalTextStyle.current.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified), content = content)
+
+/** Channel Name Width (#20, #223): [scale] times the channel column; the programmes give up (or get) the difference, so the grid's width stays the same. */
+fun GridStyle.wideChannels(scale: Float = 2f) = copy(channelCol = channelCol * scale, dpPerMin = (dpPerMin * windowMin - channelCol * (scale - 1)) / windowMin)
 
 /** Celestial Glass: mockup 01, 420px per half hour (1dp = 2px on a 1080p TV). */
 // 150 min (195 + 5 + 150 × 5.9 = 1085dp) runs off the right edge of the screen on purpose (user, 2026-11-16).
@@ -145,22 +156,32 @@ private val CELL = RoundedCornerShape(4.dp)
 private val SEPARATOR = Color(0x40FFFFFF)
 private val FOCUS_BORDER = Color(0xCCFFFFFF)
 
+/** Wrap Around the Channel List: the row [key] goes to from row [i] at an end of [count] rows; null = an ordinary move. */
+internal fun wrapRow(i: Int, count: Int, key: Key): Int? = when {
+    count < 2 -> null
+    key == Key.DirectionUp && i == 0 -> count - 1
+    key == Key.DirectionDown && i == count - 1 -> 0
+    else -> null
+}
+
 /** Header (Today + times), the channel rows and the now line. Left at the window start calls [onLeftAtStart];
  *  with [onUpAtTop], Up on the first row calls it instead of moving focus. */
 @Composable
 fun GuideGrid(
     vm: LiveViewModel, state: GuideState, base: GridStyle, onFullScreen: (ChannelEntity) -> Unit, onLeftAtStart: () -> Unit,
     modifier: Modifier = Modifier, onUpAtTop: (() -> Unit)? = null, rows: Int = 0,
+    /** Left held down; null = as [onLeftAtStart] (Celestial Q: a tap goes to the menu, a hold to the categories). */ onHoldLeft: (() -> Unit)? = null,
+    /** Celestial Q's Catch-Up TV: programmes that started before now only. */ pastOnly: Boolean = false,
 ) {
     val multiLine = vm.settings.collectAsState().value.multiLineGuide
     val epg = vm.settings.collectAsState().value.epgTextSize.scale
     val logoSource by vm.logoSource.collectAsState()
     val display = vm.settings.collectAsState().value.guideDisplay
     val logos = logoSource.takeIf { display != org.imdtv.iptvtv.data.settings.GuideChannelDisplay.NAME }
-    val wide = vm.settings.collectAsState().value.wideGuideNames
+    val wide = vm.settings.collectAsState().value.channelWidth.scale
     val markPlaying = vm.settings.collectAsState().value.markPlaying
     val playingId by vm.previewingId.collectAsState()
-    val grid = remember(base, wide) { if (wide) base.wideChannels() else base }
+    val grid = remember(base, wide) { if (wide != 1f) base.wideChannels(wide) else base }
     val style = remember(grid, multiLine, epg) { grid.forGuide(multiLine, epg) }
     val listed by vm.channels.collectAsState()
     val move = state.rowMove
@@ -169,6 +190,8 @@ fun GuideGrid(
     val merging = state.rowMerge
     state.hasGrid = true
     androidx.activity.compose.BackHandler(enabled = merging != null) { state.rowMerge = null }
+    // #152: off the programme on now (scrolled ahead or into catch-up), Back first returns to now.
+    androidx.activity.compose.BackHandler(enabled = vm.cursor.collectAsState().value != null && move == null && merging == null && !state.railOpen && state.heldFocus == null && state.menu == null) { vm.leavePast() }
     androidx.compose.runtime.LaunchedEffect(listed) { if (state.rowMove?.dropped == true) state.rowMove = null }
     // Keep the moved row clear of the list's edges, so the channel it is passing shows. Measured after the move is laid
     // out: the list keeps its first visible item by key, so a row moving up past the top drags the view with it.
@@ -205,14 +228,14 @@ fun GuideGrid(
     val strip by vm.strip.collectAsState()
     val marks by vm.marks.collectAsState()
     val recordingOnChannel by vm.liveRecordingChannels.collectAsState()
-    Column(modifier) {
+    GuideLines { Column(modifier) {
         Row(Modifier.height(25.dp).drawBehind { drawRect(Color(0x33FFFFFF), Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) },
             verticalAlignment = Alignment.Bottom) {
             Text(if (windowStart - now > 12 * 3600_000) stringResource(R.string.live_later) else if (past && org.imdtv.iptvtv.ui.dayDate(windowStart) != org.imdtv.iptvtv.ui.dayDate(now)) org.imdtv.iptvtv.ui.dayDate(windowStart) else stringResource(R.string.live_today), fontSize = 13.sp * epg, fontWeight = FontWeight.SemiBold,
                 color = style.headerColor ?: Color.White, modifier = Modifier.width(style.channelCol).padding(bottom = 5.dp))
             for (i in 0 until style.windowMin / 30) {
                 Text(clockTime(windowStart + i * LiveViewModel.HALF_HOUR), fontSize = 11.sp * epg, color = style.headerColor ?: LocalTheme.current.colors.muted,
-                    fontWeight = if (style.headerColor != null) FontWeight.Bold else null,
+                    fontWeight = if (style.headerColor != null) FontWeight.Bold else null, softWrap = false, // the last label runs off the screen
                     modifier = Modifier.width(style.dpPerMin * 30).padding(bottom = 5.dp))
             }
         }
@@ -235,15 +258,21 @@ fun GuideGrid(
                     val hasFocus by remember(ch.id) { androidx.compose.runtime.derivedStateOf { focused.value?.id == ch.id } }
                     val focusTarget by remember(i) { androidx.compose.runtime.derivedStateOf { i == state.focusIndex } }
                     GuideRow(
-                        ch, (if (moving && merging == null) "↕ " else if (markPlaying && ch.id == playingId) "▶ " else "") + ch.displayName(strip), programmes[ch.id].orEmpty(), now, at, windowStart, style, isFocused = hasFocus && !state.railOpen && state.heldFocus == null, moving = moving, logos = logos, display = display,
+                        ch, (if (moving && merging == null) "↕ " else if (markPlaying && ch.id == playingId) "▶ " else "") + ch.displayName(strip), programmes[ch.id].orEmpty().let { ps -> if (pastOnly) ps.filter { it.start < now } else ps }, now, at, windowStart, style, isFocused = hasFocus && !state.railOpen && state.heldFocus == null, moving = moving, logos = logos, display = display,
                         marked = { p -> (ch.id to p.start) in marks || ch.id in recordingOnChannel && p.start <= now && now < p.stop },
                         modifier = (if (focusTarget) Modifier.focusRequester(state.rowFocus) else Modifier)
                             .onPreviewKeyEvent { e ->
                                 if (moving && move != null) return@onPreviewKeyEvent moveKey(e, move, i, state, vm)
                                 if (merging != null && e.key in OK_KEYS) return@onPreviewKeyEvent mergeKey(e, merging, ch, state, vm)
-                                if (state.railOpen) return@onPreviewKeyEvent true // rail is taking focus; don't move the guide behind it
+                                if (state.railOpen) {
+                                    // Rail taking focus: don't move the guide behind it. Still here after that, the rail never kept focus:
+                                    // every key (Back too) was swallowed and the guide froze (TV Friend, 15 Dec). Drop the flag, handle the key.
+                                    if (railStillOpening(state.railOpenedAt, android.os.SystemClock.uptimeMillis())) return@onPreviewKeyEvent true
+                                    android.util.Log.w("GuideGrid", "category list marked open but the grid has focus: closed it")
+                                    state.railOpen = false
+                                }
                                 if (vm.numberKey(e, false)) return@onPreviewKeyEvent true
-                                if (e.key == Key.DirectionLeft) return@onPreviewKeyEvent leftKey(e, leftHold, ch, programmes[ch.id].orEmpty(), style.windowMin, vm) { state.focusIndex = i; onLeftAtStart() }
+                                if (e.key == Key.DirectionLeft) return@onPreviewKeyEvent leftKey(e, leftHold, ch, programmes[ch.id].orEmpty(), style.windowMin, vm, { state.focusIndex = i; (onHoldLeft ?: onLeftAtStart)() }) { state.focusIndex = i; onLeftAtStart() }
                                 if (e.key == Key.DirectionRight) {
                                     // Tap steps the cursor on key-up; hold jumps to the top channel, as hold Left opens the rail.
                                     val repeat = e.nativeKeyEvent.repeatCount > 0
@@ -261,6 +290,11 @@ fun GuideGrid(
                                     return@onPreviewKeyEvent true
                                 }
                                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                if (vm.settings.value.wrapChannelList) wrapRow(i, channels.size, e.key)?.let { j ->
+                                    // Held, the list stops at its end; a fresh press goes round.
+                                    if (e.nativeKeyEvent.repeatCount == 0) { state.focusIndex = j; scope.launch { state.list.scrollToItem(j); state.refocus() } }
+                                    return@onPreviewKeyEvent true
+                                }
                                 when (e.key) {
                                     Key.DirectionUp -> if (i == 0 && onUpAtTop != null) { onUpAtTop(); true } else false
                                     // A screen of rows at a time, focus keeping its place on screen (issue #10).
@@ -315,11 +349,11 @@ fun GuideGrid(
             }
             }
             val nowMin = (now - windowStart) / 60_000
-            if (nowMin in 0..style.windowMin) {
+            if (nowMin in 0..style.windowMin && !style.sky) { // Sky Q draws no now line
                 Box(Modifier.offset(x = style.channelCol + style.dpPerMin * nowMin.toInt()).width(1.dp).fillMaxHeight().background(Color(0xB3FFFFFF)))
             }
         }
-    }
+    } }
 }
 
 /**
@@ -328,14 +362,16 @@ fun GuideGrid(
  * rail once and nothing else.
  */
 private fun leftKey(e: androidx.compose.ui.input.key.KeyEvent, hold: IntArray, ch: ChannelEntity, progs: List<GuideProgramme>, windowMin: Int,
-                    vm: LiveViewModel, openRail: () -> Unit): Boolean {
+                    vm: LiveViewModel, onHold: () -> Unit, openRail: () -> Unit): Boolean {
     val repeat = e.nativeKeyEvent.repeatCount > 0
+    // #230 (setting): a tap at the start opens the categories, a hold goes back in time on a catch-up channel.
+    val swap = vm.settings.value.leftHoldCatchUp && ch.hasCatchUp && !vm.inPast.value
     when {
         e.type == KeyEventType.KeyDown && !repeat -> hold[0] = 1
-        e.type == KeyEventType.KeyDown -> if (hold[0] == 1) { hold[0] = 2; openRail() }
+        e.type == KeyEventType.KeyDown -> if (hold[0] == 1) { hold[0] = 2; if (swap) vm.enterPast(ch, windowMin) else onHold() }
         e.type == KeyEventType.KeyUp -> {
             if (hold[0] == 1 && !vm.moveCursor(progs, -1, windowMin, ch.archiveDays)) {
-                if (ch.hasCatchUp && !vm.inPast.value) vm.enterPast(ch, windowMin) else openRail()
+                if (ch.hasCatchUp && !vm.inPast.value && !swap) vm.enterPast(ch, windowMin) else openRail()
             }
             hold[0] = 0
         }
@@ -396,19 +432,19 @@ private fun GuideRow(
     Row(Modifier.height(style.rowHeight).then(if (style.rowDividers) Modifier.drawBehind {
         drawRect(Color(0x40FFFFFF), Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
     } else Modifier)) {
-        FocusBox(onClick = onClick, onFocused = onFocused, modifier = modifier.width(style.channelCol - 5.dp).fillMaxHeight()) { focusedBox ->
+        FocusBox(onClick = onClick, onFocused = onFocused, modifier = modifier.width(style.channelCol - if (style.sky) 0.dp else 5.dp).fillMaxHeight()) { focusedBox ->
             val f = focusedBox && !moving
             // No logo for this channel: the name, as with the setting off.
             val logo = logos?.takeIf { org.imdtv.iptvtv.data.logos.shownLogos(ch, it).isNotEmpty() }
             // A logo keeps the dark cell and gets a focus-coloured border: white logos vanished on the light fill (#23).
-            val fill = f && logo == null
+            val fill = f && logo == null && !style.sky
             Row(
                 Modifier.fillMaxSize()
                     // A bordered logo row stays its size: grown, its border's left edge was clipped by the column.
                     .graphicsLayer { val s = if (fill && !style.boxed) 1.03f else 1f; scaleX = s; scaleY = s }
                     .then(if (fill && !style.boxed) Modifier.shadow(14.dp, RoundedCornerShape(5.dp), ambientColor = Color(0xFFA0BEFF), spotColor = Color(0xFFA0BEFF)) else Modifier)
                     .background(if (moving) Color(0xFFE5A00D) else if (fill) colors.focus else colors.cell, if (style.boxed) BOX else PILL)
-                    .then(if (f && !fill) Modifier.border(1.5.dp, colors.focus, if (style.boxed) BOX else PILL) else Modifier)
+                    .then(if (f && style.sky) Modifier.background(Color(0x40FFFFFF)) else if (f && !fill) Modifier.border(1.5.dp, colors.focus, if (style.boxed) BOX else PILL) else Modifier)
                     .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -425,7 +461,7 @@ private fun GuideRow(
                     }
                     Text(name, fontSize = style.sp(14f) * org.imdtv.iptvtv.ui.LocalTitleScale.current, fontWeight = style.font, color = fg, maxLines = style.lines,
                         overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(start = 6.dp).then(if (marquee) Modifier.basicMarquee(MARQUEE_TIMES) else Modifier))
+                        modifier = Modifier.weight(1f).padding(start = 6.dp).then(if (marquee) Modifier.marquee(MARQUEE_TIMES) else Modifier))
                     if (ch.hasCatchUp) CatchUpClock(fg, Modifier.padding(start = 6.dp))
                     if (!style.numberFirst) number?.let { Text("  $it", fontSize = style.sp(12f), color = fg.copy(alpha = .85f)) }
                 } else if (logo != null) {
@@ -437,20 +473,20 @@ private fun GuideRow(
                     if (!style.numberFirst) number?.let { Text("  $it", fontSize = style.sp(12f), color = fg.copy(alpha = .85f)) }
                 } else if (style.numberFirst) {
                     Text(listOfNotNull(number, name).joinToString("  "), fontSize = style.sp(14f) * org.imdtv.iptvtv.ui.LocalTitleScale.current, fontWeight = style.font, color = fg, maxLines = style.lines,
-                        overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).then(if (marquee) Modifier.basicMarquee(MARQUEE_TIMES) else Modifier))
+                        overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).then(if (marquee) Modifier.marquee(MARQUEE_TIMES) else Modifier))
                     if (ch.hasCatchUp) CatchUpClock(fg, Modifier.padding(start = 6.dp))
                 } else {
                     // Name and clock fill the box up to the number; a weighted spacer beside the name capped it at half the box.
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Text(name, fontSize = style.sp(14f) * org.imdtv.iptvtv.ui.LocalTitleScale.current, fontWeight = style.font, color = fg, maxLines = style.lines,
-                            overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).then(if (marquee) Modifier.basicMarquee(MARQUEE_TIMES) else Modifier))
+                            overflow = if (marquee) TextOverflow.Clip else TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).then(if (marquee) Modifier.marquee(MARQUEE_TIMES) else Modifier))
                         if (ch.hasCatchUp) CatchUpClock(fg, Modifier.padding(start = 6.dp))
                     }
                     number?.let { Text("  $it", fontSize = style.sp(12f), color = fg.copy(alpha = .85f)) }
                 }
             }
         }
-        Spacer(Modifier.width(5.dp))
+        if (!style.sky) Spacer(Modifier.width(5.dp))
         Box(Modifier.fillMaxSize().clipToBounds().then(if (onTapAt == null) Modifier else Modifier.pointerInput(windowStart, style.dpPerMin) {
             val perMin = style.dpPerMin.toPx()
             detectTapGestures { o -> onTapAt(windowStart + (o.x / perMin * 60_000).toLong()) }
@@ -488,6 +524,7 @@ private fun GuideRow(
                         .border(1.dp, Color.White.copy(alpha = if (past) .08f else .16f), CELL)
                     else -> Modifier.width(style.dpPerMin * span.lengthMin)
                         .background(colors.cellDim.copy(alpha = if (past) .19f else .35f), RectangleShape)
+                        .then(if (style.sky) Modifier.drawBehind { drawRect(Color(0x40FFFFFF), Offset.Zero, Size(1.dp.toPx(), size.height)) } else Modifier)
                 }
                 val runsBefore = style.overflowArrows && from < windowStart
                 val runsAfter = style.overflowArrows && p.stop > end
@@ -527,3 +564,29 @@ fun CatchUpClock(color: Color, modifier: Modifier = Modifier) {
         drawLine(color, center, Offset(center.x + r * .45f, center.y), w)
     }
 }
+
+/**
+ * Text longer than its space scrolls to its end and back [times] times, pausing at each end (user, 21 Dec: back and forth,
+ * not a marquee's wrap-around). A plain scroll with no graphics layer, so it runs on Android 9 and older too: basicMarquee's
+ * ViewLayer crashed there with "LayoutNode should be attached to an owner" (Sony Bravia, emailed log 12 Dec 2026).
+ */
+fun Modifier.marquee(times: Int): Modifier = composed {
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    androidx.compose.runtime.LaunchedEffect(scroll.maxValue, times) {
+        scroll.scrollTo(0)
+        val px = scroll.maxValue
+        if (px <= 0) return@LaunchedEffect
+        val go = androidx.compose.animation.core.tween<Float>((px * MARQUEE_MS_PER_PX).toInt(), easing = androidx.compose.animation.core.LinearEasing)
+        repeat(times) {
+            kotlinx.coroutines.delay(MARQUEE_PAUSE_MS); scroll.animateScrollTo(px, go)
+            kotlinx.coroutines.delay(MARQUEE_PAUSE_MS); scroll.animateScrollTo(0, go)
+        }
+    }
+    clipToBounds().horizontalScroll(scroll, enabled = false)
+}
+private const val MARQUEE_PAUSE_MS = 1200L
+private const val MARQUEE_MS_PER_PX = 12f
+
+/** A key reaching the grid this soon after the rail opened belongs to the press that opened it (e.g. the hold's repeats). */
+internal fun railStillOpening(openedAt: Long, now: Long) = now - openedAt < RAIL_OPENING_MS
+private const val RAIL_OPENING_MS = 500L

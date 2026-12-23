@@ -1,5 +1,6 @@
 package org.imdtv.iptvtv.ui.settings
 
+import org.imdtv.iptvtv.data.repo.inPlaylistOrder
 import org.imdtv.iptvtv.R
 import android.util.Log
 import androidx.room.withTransaction
@@ -64,12 +65,16 @@ data class LanguageRow(val language: String, val countries: List<CountryRow>)
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as IptvApp).container
+    /** Trending / Automatic library switched on: start filling the TMDB cache now (nothing without a key). */
+    fun startAutoLibrary(s: org.imdtv.iptvtv.data.settings.AppSettings) = c.autoLibrary.start(c.background, s.tmdbKey, s.vodAutoLibrary, s.vodTrending)
     val plex = PlexAddFlow(c, viewModelScope)
     val jellyfin = JellyfinAddFlow(c, viewModelScope)
     val emby = JellyfinAddFlow(c, viewModelScope, emby = true)
     val smb = SmbAddFlow(c, viewModelScope)
     val stremio = StremioAddFlow(c, viewModelScope)
     val deletingPlaylists = c.providerRepository.removing
+    /** The guide addresses that came with [p] (its own, or typed when it was added): EPG sources' "From your provider". */
+    fun ownGuideUrls(p: org.imdtv.iptvtv.data.db.ProviderEntity): Set<String> = p.epgOverrideUrls.toSet() + runCatching { c.providerRepository.ownEpgUrls(p) }.getOrDefault(emptyList())
     val sync get() = c.sync
     private val categoryRepo = CategoryRepository(c.db)
 
@@ -80,11 +85,19 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     // --- Recording (Settings › Playback › Recording) ---
     fun recordingOff() { viewModelScope.launch { c.settings.update { it.copy(recordingOn = false) }; c.recordings.turnOff() } }
     suspend fun recordingFreeBytes(s: AppSettings): Long? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.recordingStore(s)?.freeBytes() }
+    /** Browse (Recording › Network share): the server's folder shares, or a share's folders in [folder]. */
+    suspend fun smbShares(s: AppSettings): List<String> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { org.imdtv.iptvtv.recording.listShares(c.smbSettings(s)) }
+    suspend fun smbFolders(s: AppSettings, share: String, folder: String): List<String> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { org.imdtv.iptvtv.recording.listFolders(c.smbSettings(s), share, folder) }
     suspend fun testShare(s: AppSettings): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { org.imdtv.iptvtv.recording.testShare(c.smbSettings(s)) }
     private fun str(@androidx.annotation.StringRes id: Int, vararg a: Any): String = getApplication<Application>().getString(id, *a)
     fun notice(text: String) { c.recordings.prompt.value = org.imdtv.iptvtv.recording.Prompt.Notice(text) }
 
     val guideUpdating: StateFlow<Boolean> = EpgRefreshWorker.updating(app).stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** #162: the running guide update's stage, for "Update now" and the guide's status line. */
+
+    val guideProgress: StateFlow<org.imdtv.iptvtv.work.GuideProgress?> = org.imdtv.iptvtv.work.EpgRefreshWorker.progress(app).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val guideWaiting: StateFlow<Long?> = EpgRefreshWorker.waiting(app).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     /** A second press while one runs used to REPLACE (cancel and restart) it. */
     fun refreshGuide() { if (!guideUpdating.value) EpgRefreshWorker.runNow(getApplication()) }
@@ -108,7 +121,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Playlists and TV guide ---
 
-    val providers: StateFlow<List<ProviderEntity>> = c.db.providerDao().observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val providers: StateFlow<List<ProviderEntity>> = kotlinx.coroutines.flow.combine(c.db.providerDao().observeAll(), c.settings.settings.map { it.playlistOrder }) { l, o -> l.inPlaylistOrder(o) }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun sources(providerId: Long): Flow<List<EpgSourceEntity>> = c.db.epgDao().observeSources(providerId)
 
@@ -117,6 +130,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun renameSource(id: Long, name: String) { viewModelScope.launch { c.db.epgDao().renameSource(id, name.trim().ifEmpty { null }) } }
     fun setOffset(id: Long, minutes: Int) { viewModelScope.launch { c.db.epgDao().setOffset(id, minutes) } }
+    fun setCatchUpOffset(providerId: Long, minutes: Int) { viewModelScope.launch { c.db.providerDao().setCatchUpOffset(providerId, minutes) } }
     fun setOffsetAll(providerId: Long, minutes: Int) { viewModelScope.launch { c.db.epgDao().setOffsetAll(providerId, minutes) } }
     fun addSource(providerId: Long, url: String) {
         viewModelScope.launch { c.providerRepository.addEpgSource(providerId, url.trim(), null); EpgRefreshWorker.runNow(getApplication()) }
@@ -126,6 +140,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearGuideData() { viewModelScope.launch { clearGuide(c.db) } }
+
+    /** #126: Recently watched channels and Continue watching (resume points, watched ticks), every playlist. */
+    fun clearWatchHistory() { viewModelScope.launch { c.db.recentDao().deleteAll(); c.db.progressDao().deleteAll() } }
 
     /** The playlist page Edit was opened from; Settings reopens it when it comes back. */
     var playlistToReopen: Long? = null
@@ -193,6 +210,14 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** #176: [id] one place up ([by] -1) or down among the playlists (media servers are listed apart, so left out). */
+    fun movePlaylist(id: Long, by: Int) {
+        val ids = providers.value.filter { !it.type.mediaServer }.map { it.id }.toMutableList()
+        val i = ids.indexOf(id); val j = i + by
+        if (i < 0 || j !in ids.indices) return
+        java.util.Collections.swap(ids, i, j)
+        update { it.copy(playlistOrder = ids.joinToString(",")) }
+    }
     fun setEnabled(id: Long, on: Boolean) { viewModelScope.launch { c.db.providerDao().setEnabled(id, on) } }
 
     fun updatePlaylist(id: Long) {
@@ -227,18 +252,24 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     val categoryKind = MutableStateFlow(Kind.LIVE)
 
+    /** The playlist in use's categories; movies and series also every other playlist that has them, as the Movies and Series tabs show (user, 22 Dec). */
     val categoryRows: StateFlow<List<CategoryRow>> = perProvider(emptyList()) { p ->
         categoryKind.flatMapLatest { k ->
-            val counts: Flow<List<CategoryCount>> = when (k) {
-                Kind.LIVE -> c.db.channelDao().observeCounts(p)
-                Kind.MOVIE -> c.db.movieDao().observeCounts(p)
-                Kind.SERIES -> c.db.seriesDao().observeCounts(p)
-            }
-            val strip = c.db.providerDao().observe(p).map { parseStripList(it?.categoryStrip.orEmpty()) }
-            combine(c.db.categoryDao().observeAll(p, k), counts, strip) { cats, n, s ->
-                val byId = n.associate { it.categoryId to it.n }
-                cats.map { CategoryRow(it.cleaned(s), byId[it.id] ?: 0) }
-            }
+            val ids = if (k == Kind.LIVE) flowOf(listOf(p))
+                else providers.map { l -> listOf(p) + l.filter { it.id != p && it.enabled && it.loads(k) }.map { it.id } }.distinctUntilChanged()
+            ids.flatMapLatest { l -> combine(l.map { categoryRowsOf(it, k) }) { it.toList().flatten() } }
+        }
+    }
+    private fun categoryRowsOf(p: Long, k: Kind): Flow<List<CategoryRow>> {
+        val counts: Flow<List<CategoryCount>> = when (k) {
+            Kind.LIVE -> c.db.channelDao().observeCounts(p)
+            Kind.MOVIE -> c.db.movieDao().observeCounts(p)
+            Kind.SERIES -> c.db.seriesDao().observeCounts(p)
+        }
+        val strip = c.db.providerDao().observe(p).map { parseStripList(it?.categoryStrip.orEmpty()) }
+        return combine(c.db.categoryDao().observeAll(p, k), counts, strip) { cats, n, s ->
+            val byId = n.associate { it.categoryId to it.n }
+            cats.map { CategoryRow(it.cleaned(s), byId[it.id] ?: 0) }
         }
     }
 
@@ -249,12 +280,15 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun setMerged(member: org.imdtv.iptvtv.data.db.ChannelEntity, head: org.imdtv.iptvtv.data.db.ChannelEntity, on: Boolean) =
         if (on) org.imdtv.iptvtv.data.repo.ChannelMerge.merge(c.db, member, head) else org.imdtv.iptvtv.data.repo.ChannelMerge.unmergeOne(c.db, member)
     fun setChannelsHidden(ids: List<Long>, hidden: Boolean) { viewModelScope.launch { c.db.channelDao().setHiddenForIds(ids, hidden) } }
-    fun setAllHidden(hidden: Boolean) = launchFor { c.db.categoryDao().setHiddenForKind(it, categoryKind.value, hidden) }
+    fun setAllHidden(hidden: Boolean) = launchFor { p ->
+        val k = categoryKind.value
+        (categoryRows.value.filter { it.category.kind == k }.map { it.category.providerId } + p).distinct().forEach { c.db.categoryDao().setHiddenForKind(it, k, hidden) }
+    }
     // One move at a time: quick presses each read the order the last one wrote.
     private val moveLock = kotlinx.coroutines.sync.Mutex()
-    fun move(cat: CategoryEntity, delta: Int) = launchFor { p -> moveLock.withLock { categoryRepo.move(p, cat.kind, cat.id, delta) } }
+    fun move(cat: CategoryEntity, delta: Int) = launchFor { _ -> moveLock.withLock { categoryRepo.move(cat.providerId, cat.kind, cat.id, delta) } }
     // --- Sort by (issue #9), as the guide's long-press menu ---
-    private fun strip() = org.imdtv.iptvtv.data.catalogue.channelStrip(nameStrip.value, settings.value.removeNameSymbols)
+    private fun strip() = org.imdtv.iptvtv.data.catalogue.channelStrip(nameStrip.value, settings.value.removeNameSymbols, settings.value.capitaliseNames)
     fun sortOf(e: org.imdtv.iptvtv.data.repo.RailEntry): Flow<org.imdtv.iptvtv.data.db.SortBy> =
         providerId.filterNotNull().flatMapLatest { org.imdtv.iptvtv.data.repo.ChannelSort.observe(c.db, c.settings, it, e) }
     /** [list] in [e]'s Sort by order, as the guide shows it. */
@@ -443,11 +477,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     val pendingRestore = MutableStateFlow<Backup?>(null)
     val restoreRunning = MutableStateFlow(false)
 
-    fun backUpNow() {
+    fun backUpNow(withLogins: Boolean = false) {
         if (restoreRunning.value) return
         backupStatus.value = str(R.string.set_b_saving)
         viewModelScope.launch {
-            backupStatus.value = try { writeBackup(getApplication(), kotlinx.coroutines.withContext(Dispatchers.Default) { encodeBackup(c.backup.create()) }, settings.value.backupFolder) }
+            backupStatus.value = try { writeBackup(getApplication(), kotlinx.coroutines.withContext(Dispatchers.Default) { encodeBackup(c.backup.create(withLogins)) }, settings.value.backupFolder) }
             catch (e: Exception) { str(R.string.set_b_backup_save_failed, e.message ?: e::class.simpleName ?: "") }
         }
     }
@@ -477,6 +511,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         it.type.name == p.type && when (it.type) {
             org.imdtv.iptvtv.data.db.ProviderType.XTREAM, org.imdtv.iptvtv.data.db.ProviderType.STALKER -> it.url == p.url && !it.username.isNullOrBlank()
             org.imdtv.iptvtv.data.db.ProviderType.M3U -> org.imdtv.iptvtv.data.security.m3uBackupUrl(it.url) == p.url // same playlist, login in its address
+            org.imdtv.iptvtv.data.db.ProviderType.DISPATCHARR -> it.url == p.url // the key is optional
             org.imdtv.iptvtv.data.db.ProviderType.PLEX, org.imdtv.iptvtv.data.db.ProviderType.JELLYFIN, org.imdtv.iptvtv.data.db.ProviderType.STREMIO, org.imdtv.iptvtv.data.db.ProviderType.EMBY, org.imdtv.iptvtv.data.db.ProviderType.SMB -> it.url == p.url && !it.password.isNullOrBlank()
         }
     }

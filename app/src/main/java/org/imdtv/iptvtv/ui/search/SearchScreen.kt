@@ -102,6 +102,8 @@ fun SearchScreen(
     val results by vm.results.collectAsState()
     val guide by vm.guide.collectAsState()
     val pastHits by vm.past.collectAsState()
+    val playlistNames by vm.playlistNames.collectAsState()
+    val manyVod by vm.manyVod.collectAsState()
     // Over: its catch-up. On now: watch it. Later: the programme menu (Remind me, and Record when recording is on).
     fun openHit(h: org.imdtv.iptvtv.data.search.GuideHit) {
         if (h.p.stop <= System.currentTimeMillis() && live != null) live.playCatchUp(h.ch, h.p)
@@ -116,17 +118,20 @@ fun SearchScreen(
     val returnTo = remember { vm.returnTo.also { vm.returnTo = null } }
     // The keyboard opens on arrival and on OK only: read-only otherwise, so passing the field with the D-pad doesn't pop it up.
     var editing by remember { mutableStateOf(returnTo == null && openKeyboard) }
+    /** #114: each time the keyboard is opened on the box (Back only hides it, so [editing] stays on). */
+    var opens by remember { mutableStateOf(0) }
     val hadFocus = remember { mutableStateOf(false) } // onFocusChanged also reports "not focused" once on first layout
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val interaction = remember { MutableInteractionSource() }
-    OpenOnTap(interaction) { if (!editing) { editing = true; keyboard?.show() } }
+    OpenOnTap(interaction) { opens++; if (!editing) { editing = true; keyboard?.show() } }
     LaunchedEffect(Unit) { vm.warm() }
     LaunchedEffect(Unit) {
         withFrameNanos { }
         if (returnTo != null && runCatching { back.requestFocus() }.isSuccess) return@LaunchedEffect
         if (!openKeyboard) return@LaunchedEffect
         runCatching { field.requestFocus() }
+        opens++ // coming back to Search with an old query opens the keyboard too, cursor at the end
         keyboard?.show()
     }
 
@@ -142,9 +147,16 @@ fun SearchScreen(
         ) {
             Icon(painterResource(R.drawable.ic_tab_search), null, tint = Color.White, modifier = Modifier.size(20.dp))
             Box(Modifier.padding(start = 12.dp).weight(1f)) {
-                if (query.isEmpty()) Text(stringResource(R.string.vod_search_hint), fontSize = 18.sp, color = LocalTheme.current.colors.muted)
+                // Opening the keyboard keeps the last search with the cursor after it, so it can be deleted or added to (user, 18 Dec;
+                // replaces #114's empty box, which looked like text stuck before the cursor).
+                var tfv by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length))) }
+                LaunchedEffect(query) { if (query != tfv.text) tfv = androidx.compose.ui.text.input.TextFieldValue(query, androidx.compose.ui.text.TextRange(query.length)) }
+                LaunchedEffect(editing, opens) { if (editing) tfv = tfv.copy(selection = androidx.compose.ui.text.TextRange(tfv.text.length)) }
+                if (tfv.text.isEmpty()) Text(stringResource(R.string.vod_search_hint), fontSize = 18.sp, color = LocalTheme.current.colors.muted)
                 BasicTextField(
-                    query, { vm.query.value = it }, singleLine = true, readOnly = !editing, interactionSource = interaction,
+                    tfv, { v ->
+                        tfv = v; vm.query.value = v.text
+                    }, singleLine = true, readOnly = !editing, interactionSource = interaction,
                     textStyle = androidx.tv.material3.LocalTextStyle.current.merge(TextStyle(color = Color.White, fontSize = 18.sp)), cursorBrush = SolidColor(Color.White),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     // Done/Search on the keyboard drops focus to the results.
@@ -154,7 +166,7 @@ fun SearchScreen(
                         when (e.key) {
                             Key.DirectionDown -> { if (runCatching { firstResult.requestFocus() }.isFailure) focus.moveFocus(FocusDirection.Down); true }
                             Key.DirectionUp -> { focus.moveFocus(FocusDirection.Up); true }
-                            Key.DirectionCenter, Key.Enter -> if (editing) false else { editing = true; keyboard?.show(); true }
+                            Key.DirectionCenter, Key.Enter -> { opens++; if (editing) false else { editing = true; keyboard?.show(); true } }
                             else -> false
                         }
                     },
@@ -170,6 +182,10 @@ fun SearchScreen(
         val resultsGroup = Modifier.focusProperties { exit = { if (it == FocusDirection.Up) field else FocusRequester.Default } }.focusGroup()
         val g = guide ?: GuideResults.EMPTY
         val past = pastHits?.takeIf { live != null } ?: Section(emptyList(), 0)
+        // #222: with more than one playlist in use, each result says which it's from.
+        val from: (VodItem) -> String? = if (manyVod) { v -> playlistNames[v.providerId] } else { _ -> null }
+        val chFrom: (ChannelEntity) -> String? = if (manyVod) { ch -> playlistNames[ch.providerId] } else { _ -> null }
+        val chName = { ch: ChannelEntity -> ch.displayName(strip).let { n -> chFrom(ch)?.let { "$n  ·  $it" } ?: n } }
         val firstSection = listOf(r.channels.items, r.movies.items, r.series.items, g.today.items, g.later.items, past.items).indexOfFirst { it.isNotEmpty() }
         if (lists) Row(resultsGroup.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             val strip2 = strip
@@ -177,7 +193,7 @@ fun SearchScreen(
                 Column(Modifier.weight(1f)) {
                     @Suppress("UNCHECKED_CAST")
                     ResultList(title, s as Section<Any>, n, returnTo, back, firstResult.takeIf { firstSection == n }, textColor) { i, item, m ->
-                        val name = if (item is ChannelEntity) item.displayName(strip2) else (item as VodItem).name
+                        val name = if (item is ChannelEntity) chName(item) else (item as VodItem).let { v -> from(v)?.let { "${v.name}  ·  $it" } ?: v.name }
                         ListBar(name, if (item is ChannelEntity) m.channelMenu(item) else m, vod = item !is ChannelEntity) { vm.returnTo = n to i; if (item is ChannelEntity) onChannel(item) else onOpen(item as VodItem) }
                     }
                 }
@@ -186,25 +202,25 @@ fun SearchScreen(
             Column(Modifier.weight(1f)) {
                 val all = Section(g.today.items + g.later.items + past.items, g.today.total + g.later.total + past.total)
                 ResultList(R.string.set_b_group_epg, all, 3, returnTo, back, firstResult.takeIf { firstSection >= 3 }, textColor) { i, h, m ->
-                    ListBar("${hitTime(h)}  ${h.p.title}", m.channelMenu(h.ch), vod = false) { vm.returnTo = 3 to i; openHit(h) }
+                    ListBar("${hitTime(h)}  ${h.p.title}" + (chFrom(h.ch)?.let { "  ·  $it" } ?: ""), m.channelMenu(h.ch), vod = false) { vm.returnTo = 3 to i; openHit(h) }
                 }
             }
         } else Column(resultsGroup.verticalScroll(rememberScrollState()).padding(top = 14.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             ResultRow(R.string.vod_search_channels, R.string.vod_search_no_channels, r.channels, 0, returnTo, back, firstResult.takeIf { firstSection == 0 }) { i, ch, m ->
-                ChannelTile(ch, ch.displayName(strip), logos, m.channelMenu(ch)) { vm.returnTo = 0 to i; onChannel(ch) }
+                ChannelTile(ch, ch.displayName(strip), logos, m.channelMenu(ch), source = chFrom(ch)) { vm.returnTo = 0 to i; onChannel(ch) }
             }
-            ResultRow(R.string.vod_search_movies, R.string.vod_search_no_movies, r.movies, 1, returnTo, back, firstResult.takeIf { firstSection == 1 }) { i, item, m -> Poster(item, m, caption = true, onFocused = {}) { vm.returnTo = 1 to i; onOpen(item) } }
-            ResultRow(R.string.vod_search_series, R.string.vod_search_no_series, r.series, 2, returnTo, back, firstResult.takeIf { firstSection == 2 }) { i, item, m -> Poster(item, m, caption = true, onFocused = {}) { vm.returnTo = 2 to i; onOpen(item) } }
+            ResultRow(R.string.vod_search_movies, R.string.vod_search_no_movies, r.movies, 1, returnTo, back, firstResult.takeIf { firstSection == 1 }) { i, item, m -> Poster(item, m, caption = true, source = from(item), onFocused = {}) { vm.returnTo = 1 to i; onOpen(item) } }
+            ResultRow(R.string.vod_search_series, R.string.vod_search_no_series, r.series, 2, returnTo, back, firstResult.takeIf { firstSection == 2 }) { i, item, m -> Poster(item, m, caption = true, source = from(item), onFocused = {}) { vm.returnTo = 2 to i; onOpen(item) } }
             // TV guide: what airs today on one row, later days on the next.
             Text(stringResource(R.string.set_b_group_epg), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(top = 6.dp))
             ResultRow(R.string.live_today, R.string.vod_search_no_programmes, g.today, 3, returnTo, back, firstResult.takeIf { firstSection == 3 }) { i, h, m ->
-                ProgrammeTile(h, h.ch.displayName(strip), m.channelMenu(h.ch)) { vm.returnTo = 3 to i; openHit(h) }
+                ProgrammeTile(h, chName(h.ch), m.channelMenu(h.ch)) { vm.returnTo = 3 to i; openHit(h) }
             }
             ResultRow(R.string.vod_search_later, R.string.vod_search_no_programmes, g.later, 4, returnTo, back, firstResult.takeIf { firstSection == 4 }) { i, h, m ->
-                ProgrammeTile(h, h.ch.displayName(strip), m.channelMenu(h.ch)) { vm.returnTo = 4 to i; openHit(h) }
+                ProgrammeTile(h, chName(h.ch), m.channelMenu(h.ch)) { vm.returnTo = 4 to i; openHit(h) }
             }
             if (past.items.isNotEmpty()) ResultRow(R.string.live_menu_catchup, R.string.vod_search_no_programmes, past, 5, returnTo, back, firstResult.takeIf { firstSection == 5 }) { i, h, m ->
-                ProgrammeTile(h, h.ch.displayName(strip), m.channelMenu(h.ch)) { vm.returnTo = 5 to i; openHit(h) }
+                ProgrammeTile(h, chName(h.ch), m.channelMenu(h.ch)) { vm.returnTo = 5 to i; openHit(h) }
             }
         }
     }
@@ -230,7 +246,7 @@ private fun <T> ResultRow(
 }
 
 @Composable
-private fun ChannelTile(ch: ChannelEntity, name: String, logos: List<org.imdtv.iptvtv.data.settings.LogoKind>, modifier: Modifier, onClick: () -> Unit) {
+private fun ChannelTile(ch: ChannelEntity, name: String, logos: List<org.imdtv.iptvtv.data.settings.LogoKind>, modifier: Modifier, source: String? = null, onClick: () -> Unit) {
     FocusBox(onClick = onClick, modifier = modifier) { f ->
         Column(
             Modifier.width(168.dp).clip(RoundedCornerShape(10.dp)).background(if (f) Color.White else Color(0x1FFFFFFF))
@@ -241,7 +257,8 @@ private fun ChannelTile(ch: ChannelEntity, name: String, logos: List<org.imdtv.i
             }
             Text(name, fontSize = 13.sp * org.imdtv.iptvtv.ui.LocalTitleScale.current, fontWeight = FontWeight.Medium, color = if (f) Color.Black else Color.White, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-            Text((ch.customNumber ?: ch.number)?.toString()?.takeIf { org.imdtv.iptvtv.ui.LocalShowNumbers.current } ?: " ", fontSize = 11.sp, color = if (f) Color(0xFF555555) else LocalTheme.current.colors.muted)
+            // #222: its playlist after the number, when more than one is in use.
+            Text(listOfNotNull((ch.customNumber ?: ch.number)?.toString()?.takeIf { org.imdtv.iptvtv.ui.LocalShowNumbers.current }, source).joinToString("  ·  ").ifEmpty { " " }, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (f) Color(0xFF555555) else LocalTheme.current.colors.muted)
         }
     }
 }

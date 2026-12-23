@@ -95,7 +95,8 @@ val LEAGUES = listOf(
     extra("bel.1", "Belgian Pro League", Region.BELGIUM), extra("tur.1", "Süper Lig", Region.TURKEY), extra("gre.1", "Greek Super League", Region.GREECE),
     extra("aut.1", "Austrian Bundesliga", Region.AUSTRIA), extra("den.1", "Danish Superliga", Region.DENMARK), extra("nor.1", "Eliteserien", Region.NORWAY), extra("swe.1", "Allsvenskan", Region.SWEDEN),
     extra("usa.1", "MLS", Region.USA), extra("usa.nwsl", "NWSL", Region.USA), extra("mex.1", "Liga MX", Region.MEXICO),
-    extra("bra.1", "Brasileirão", Region.BRAZIL), extra("arg.1", "Argentine Liga Profesional", Region.ARGENTINA),
+    extra("bra.1", "Brasileirão", Region.BRAZIL), extra("bra.2", "Brasileirão Série B", Region.BRAZIL),
+    extra("bra.copa_do_brazil", "Copa do Brasil", Region.BRAZIL, cup = true), extra("arg.1", "Argentine Liga Profesional", Region.ARGENTINA),
     extra("aus.1", "A-League Men", Region.AUSTRALIA), extra("jpn.1", "J.League", Region.JAPAN), extra("chn.1", "Chinese Super League", Region.CHINA),
     extra("ind.1", "Indian Super League", Region.INDIA), extra("rsa.1", "South African Premiership", Region.SOUTH_AFRICA),
     extra("uefa.wchampions", "Women's Champions League", Region.EUROPE, cup = true, table = true), extra("uefa.super_cup", "UEFA Super Cup", Region.EUROPE, cup = true),
@@ -108,6 +109,8 @@ val LEAGUES = listOf(
     League(Sport.RUGBY, "180659", "Six Nations", Region.INTERNATIONAL, cup = true, table = true), League(Sport.RUGBY, "244293", "The Rugby Championship", Region.INTERNATIONAL, cup = true, table = true),
     League(Sport.RUGBY, "164205", "Rugby World Cup", Region.INTERNATIONAL, cup = true, table = true),
     League(Sport.RUGBY_LEAGUE, "3", "NRL"), League(Sport.AUSSIE_RULES, "afl", "AFL"),
+    // Not on ESPN (only the NRL there): TheSportsDB, whose free key gives three games a day, which a Super League day rarely passes (user, 22 Dec).
+    sdb(Sport.RUGBY_LEAGUE, "4415", "Super League", "super league", "rugby league"),
     League(Sport.F1, "f1", "Formula 1", table = true),
     // #68: US college sports (followed only: dozens of games a day), golf tours (a leaderboard, like F1) and UFC (a card of fights).
     // #87: the whole of Division I (FBS + FCS, 104 games on 31 Oct 2026); ESPN's default day is FBS only (47).
@@ -737,7 +740,18 @@ fun gameMatch(text: String, home: Side, away: Side): Int? {
     val t = " ${normTeam(text)} "
     val h = teamNames(home).filter { t.contains(" $it ") }
     val a = teamNames(away).filter { t.contains(" $it ") }
-    if (h.isEmpty() || a.isEmpty()) return null
+    if (h.isEmpty() && a.isEmpty()) return null
+    if (h.isEmpty() || a.isEmpty()) {
+        // One side named, the other only by its shared last word ("City's defence … at home to Bradford", user 15 Dec):
+        // loose, and only the word on its own, not ending another club's name ("Newcastle United", "Bradford City").
+        val other = if (h.isEmpty()) home else away
+        val word = other.name.substringAfterLast(' ', "").takeIf { it.lowercase() in GENERIC_TEAM_WORDS } ?: return null
+        val alone = Regex("\\b${Regex.escape(word)}(?:'s|’s)?\\b").findAll(text).any { m ->
+            val before = text.substring(0, m.range.first).trimEnd()
+            before.isEmpty() || before.last() in ".!?:;,|-" || before.takeLastWhile { it.isLetter() }.firstOrNull()?.isLowerCase() == true
+        }
+        return if (alone) 1 else null
+    }
     // Up to two words between "v" and [y]: [y] may be the club's last word only ("Brighton vs Universitatea Craiova").
     fun pair(x: String, y: String) = Regex(" ${Regex.escape(x)} (\\S* )?((\\S+ ){0,2})${Regex.escape(y)} ").findAll(t)
         .any { m -> m.groupValues[1].trim().let { it in VERSUS && (it.isNotEmpty() || m.groupValues[2].isEmpty()) } }

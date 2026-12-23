@@ -13,6 +13,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -79,10 +85,13 @@ fun TextPrompt(title: String, initial: String, hint: String, onSave: (String) ->
     } }
 }
 
+/** Drawn left of the title in the side panel, e.g. the channel's logo in its menu (user, 21 Dec). */
+val LocalMenuIcon = androidx.compose.runtime.compositionLocalOf<(@Composable () -> Unit)?> { null }
+
 private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 
 @Composable
-internal fun MenuFrame(title: String, onDismiss: () -> Unit, content: @Composable (FocusRequester) -> Unit) {
+internal fun MenuFrame(title: String, onDismiss: () -> Unit, /** Beside the list, e.g. a picture of the highlighted choice. */ side: (@Composable () -> Unit)? = null, content: @Composable (FocusRequester) -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { first.requestFocus() } }
     // A long OK opens this menu while the button is still down: its repeats and release must not pick an item.
@@ -96,25 +105,63 @@ internal fun MenuFrame(title: String, onDismiss: () -> Unit, content: @Composabl
                 if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) { armed = true; false } else true
             }.width(420.dp)
                 // A popup isn't kept on screen as a dialog is: a long list (catch-up) scrolls below the screen's top.
-                .then(if (anchor != null) Modifier.heightIn(max = 540.dp - with(androidx.compose.ui.platform.LocalDensity.current) { (-anchor.y).toDp() } - 24.dp) else Modifier)
-                .clip(RoundedCornerShape(12.dp)).background(Color(0xF2101A3A)).padding(20.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(2.dp), // compact: the channel menu's 13 items fit a 1080p screen unscrolled
+                .then(if (anchor != null) Modifier.heightIn(max = 540.dp - with(androidx.compose.ui.platform.LocalDensity.current) { (-anchor.y).toDp() } - 24.dp)
+                    // A dialog taller than the screen (Guide time offset) ran to its edges: kept inside, title fixed, only the items scroll.
+                    else Modifier.heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 64).dp))
+                .clip(RoundedCornerShape(12.dp)).background(Color(0xF2101A3A)).padding(20.dp),
         ) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = LocalTheme.current.colors.muted, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.dp))
-            content(first)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) { content(first) } // compact: the channel menu's 13 items fit a 1080p screen unscrolled
         }
     }
-    if (anchor == null) Dialog(onDismissRequest = onDismiss) { body() }
-    else Popup(Alignment.BottomStart, anchor, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) { body() }
+    val withSide = @Composable {
+        if (side == null) body()
+        else androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) { body(); androidx.compose.foundation.layout.Spacer(Modifier.width(20.dp)); side() }
+    }
+    val glass = LocalTheme.current.id.let { it in setOf(org.imdtv.iptvtv.data.settings.ThemeId.CELESTIAL_GLASS, org.imdtv.iptvtv.data.settings.ThemeId.LIQUID_GLASS, org.imdtv.iptvtv.data.settings.ThemeId.CELESTIAL_Q) }
+    if (glass) SidePanel(onDismiss, side, okGuard = { e ->
+        if (armed || e.key !in OK_KEYS) false
+        else if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) { armed = true; false } else true
+    }) {
+        Row(Modifier.padding(start = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            LocalMenuIcon.current?.let { androidx.compose.foundation.layout.Box(Modifier.padding(end = 12.dp).width(56.dp).then(Modifier.height(34.dp)), contentAlignment = Alignment.Center) { it() } }
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = LocalTheme.current.colors.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) { content(first) }
+    }
+    // With a side panel the dialog is wider than the platform's default width allows.
+    else if (anchor == null) Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = side == null)) { withSide() }
+    else Popup(Alignment.BottomStart, anchor, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) { withSide() }
+}
+
+/** User, 21 Dec (Celestial Glass, Liquid Glass, Celestial Q only): menus slide in as a full-height panel on the right; the picture stays visible on the left. */
+@Composable
+private fun SidePanel(onDismiss: () -> Unit, side: (@Composable () -> Unit)?, okGuard: (androidx.compose.ui.input.key.KeyEvent) -> Boolean,
+                      body: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val slide = remember { androidx.compose.animation.core.Animatable(1f) } // 1 = off to the right, 0 = in place
+    LaunchedEffect(Unit) { slide.animateTo(0f, androidx.compose.animation.core.tween(220)) }
+    Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Row(Modifier.fillMaxSize()) {
+            // Touch: a tap beside the panel closes it (not focusable, so the D-pad can't land here).
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxHeight()
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } }, contentAlignment = Alignment.CenterEnd) {
+                if (side != null) androidx.compose.foundation.layout.Box(Modifier.padding(end = 24.dp)) { side() }
+            }
+            Column(Modifier.layout { m, c -> val pl = m.measure(c); layout(pl.width, pl.height) { pl.place((pl.width * slide.value).toInt(), 0) } }
+                .onPreviewKeyEvent(okGuard).width(460.dp).fillMaxHeight().background(Color(0xF7101A3A))
+                .padding(horizontal = 28.dp, vertical = 36.dp), content = body)
+        }
+    }
 }
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-internal fun MenuItem(label: String, modifier: Modifier, enabled: Boolean = true, more: Boolean = false, /** A second, smaller line. */ note: String? = null, onClick: () -> Unit) {
+internal fun MenuItem(label: String, modifier: Modifier, enabled: Boolean = true, more: Boolean = false, /** A second, smaller line. */ note: String? = null,
+                      /** A highlighted tag after the label, e.g. NEW! */ badge: String? = null, onFocused: () -> Unit = {}, onClick: () -> Unit) {
     // Disabled: still focusable so it reads as unavailable, greyed, OK does nothing.
-    FocusBox(onClick = { if (enabled) onClick() }, modifier = modifier) { f ->
+    FocusBox(onClick = { if (enabled) onClick() }, modifier = modifier, onFocused = onFocused) { f ->
         val fg = if (!enabled) Color(0x80FFFFFF).let { if (f) Color(0x99000000) else it } else if (f) Color.Black else Color.White
         // The menu's first focus lands before the dialog has its size, so a current choice far down a long list (Audio sync)
         // stayed below the edge: scroll to it once laid out.
@@ -126,6 +173,8 @@ internal fun MenuItem(label: String, modifier: Modifier, enabled: Boolean = true
                 Text(label, fontSize = 15.sp, color = fg)
                 if (note != null) Text(note, fontSize = 12.sp, color = fg.copy(alpha = .7f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
+            if (badge != null) Text(badge, fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Color.Black,
+                modifier = Modifier.padding(start = 12.dp).background(Color(0xFFFFC83D), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
             if (more) Text("›", fontSize = 18.sp, color = fg, modifier = Modifier.padding(start = 12.dp))
         }
     }
