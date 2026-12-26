@@ -49,13 +49,7 @@ import androidx.compose.ui.input.key.type
 @Composable
 fun LiveGuideScreen(vm: LiveViewModel, nav: @Composable () -> Unit, onFullScreen: (ChannelEntity) -> Unit, menuFocus: androidx.compose.ui.focus.FocusRequester, pingMs: Int? = null) {
     val settings = vm.settings.collectAsState().value
-    val theme = LocalTheme.current
-    val neon = settings.theme == org.imdtv.iptvtv.data.settings.ThemeId.CELESTIAL_GLASS &&
-        settings.themeColour == org.imdtv.iptvtv.data.settings.ThemeColour.ROYAL_NEON
-    androidx.compose.runtime.CompositionLocalProvider(
-        LocalNeonGuide provides neon,
-        LocalTheme provides if (neon) theme.copy(colors = neonColors(theme.colors)) else theme,
-    ) {
+    RoyalNeonSurface(royalNeonEnabled(settings.theme, settings.themeColour)) {
         LiveGuideContent(vm, nav, onFullScreen, menuFocus, pingMs)
     }
 }

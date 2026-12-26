@@ -14,6 +14,16 @@ class NeonGuideTest {
         assertEquals(Color(0xFFD14FFF), neonChannelAccent("TNT"))
         assertEquals(neonChannelAccent("Local station"), neonChannelAccent("LOCAL STATION"))
     }
+    @Test fun royalChromeUsesOnlyRoyalGlassPreset() {
+        val royal = org.imdtv.iptvtv.data.settings.ThemeColour.ROYAL_NEON
+        assertTrue(royalNeonEnabled(ThemeId.CELESTIAL_GLASS, royal))
+        assertFalse(royalNeonEnabled(ThemeId.CELESTIAL_Q, royal))
+        assertFalse(royalNeonEnabled(ThemeId.CELESTIAL_GLASS, org.imdtv.iptvtv.data.settings.ThemeColour.PURPLE))
+        val palette = neonColors(colorsOf(ThemeId.CELESTIAL_GLASS, royal))
+        assertEquals(Color(0xFF03071A), palette.bg.first())
+        assertEquals(NeonFocus, palette.focus)
+    }
+
     @Test fun newGuideDoesNotChangeOtherGridStyles() {
         assertTrue(NEON_GRID.neon)
         assertFalse(GLASS_GRID.neon)
