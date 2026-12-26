@@ -2,7 +2,7 @@ name: Build GOAT APK (debug)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/neon-sports-hub]
 permissions:
   contents: read
 concurrency:
@@ -25,7 +25,9 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           log-accepted-android-sdk-licenses: 'false'
       - uses: gradle/actions/setup-gradle@v4
-      - run: chmod +x gradlew && ./gradlew assembleDebug --stacktrace
+      - name: Run sports regression tests before building APK
+        run: chmod +x gradlew && ./gradlew testDebugUnitTest --tests 'org.imdtv.iptvtv.ui.sports.*' --tests 'org.imdtv.iptvtv.data.sports.*' --stacktrace
+      - run: ./gradlew assembleDebug --stacktrace
       - name: Verify debug APK
         run: |
           mkdir -p dist
