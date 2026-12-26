@@ -84,7 +84,19 @@ private fun drawBackground(colors: ThemeColors, density: androidx.compose.ui.uni
     CanvasDrawScope().draw(density, androidx.compose.ui.unit.LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(img), size) {
         translate(-origin.x, -origin.y) {
             drawRect(Brush.linearGradient(colors.bg, end = Offset(screen.width, screen.height)), size = screen)
+            if (colors.focus == NeonFocus && colors.bg.firstOrNull() == Color(0xFF03071A)) {
+                drawRect(Brush.radialGradient(listOf(Color(0x994169E1), Color.Transparent), center = Offset(screen.width * .93f, 0f), radius = screen.width * .48f), size = screen)
+                val arc = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(-screen.width * .06f, screen.height * .37f)
+                    cubicTo(screen.width * .08f, screen.height * .16f, screen.width * .20f, -screen.height * .01f, screen.width * .31f, -screen.height * .06f)
+                    moveTo(-screen.width * .09f, screen.height * .54f)
+                    cubicTo(screen.width * .17f, screen.height * .19f, screen.width * .32f, screen.height * .24f, screen.width * .46f, screen.height * .46f)
+                }
+                for (width in listOf(18f, 8f, 2f)) drawPath(arc, NeonRoyal.copy(alpha = if (width == 2f) .80f else .10f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width.dp.toPx()))
+            } else {
             drawRect(Brush.radialGradient(listOf(Color(0x5978A0FF), Color.Transparent), center = Offset(screen.width * .85f, screen.height * .1f), radius = screen.width * .68f), size = screen)
+            }
         }
     }
     return img
@@ -134,7 +146,7 @@ fun Preview(vm: LiveViewModel, visible: Boolean, screen: Size, modifier: Modifie
                 }
             }
             onDrawBehind { drawImage(corners) }
-        }.border(1.dp, Brush.linearGradient(listOf(Color(0xB3FFFFFF), Color(0x26FFFFFF))), RoundedCornerShape(16.dp)))
+        }.border(if (LocalNeonGuide.current) 2.dp else 1.dp, Brush.linearGradient(if (LocalNeonGuide.current) listOf(NeonFocus, NeonRoyal) else listOf(Color(0xB3FFFFFF), Color(0x26FFFFFF))), RoundedCornerShape(16.dp)))
         if (edge == PreviewEdge.FADE) Box(Modifier.fillMaxSize().drawWithCache {
             if (screen == Size.Zero) return@drawWithCache onDrawBehind {} // not measured yet: it would all be drawn twice
             val (left, bottom) = keptBitmaps(listOfNotNull("fade", colors, size, origin, screen, flatBg)) {
@@ -156,7 +168,7 @@ fun Preview(vm: LiveViewModel, visible: Boolean, screen: Size, modifier: Modifie
         // Not over catch-up (#140: it keeps playing here after Back).
         if (vm.previewingId.collectAsState().value != null && vm.settings.collectAsState().value.showLiveBadge) Row(
             Modifier.align(Alignment.TopEnd).padding(top = liveTop, end = liveEnd).clip(RoundedCornerShape(10.dp)) // below the line under the clock: playlist name, ping (it sat over it)
-                .background(Color(0x59000000)).padding(horizontal = 7.dp, vertical = 3.dp),
+                .background(if (LocalNeonGuide.current) Color(0xFFCF1741) else Color(0x59000000)).padding(horizontal = 7.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(5.dp).clip(CircleShape).background(Color(0xFFFF3B3B)))
@@ -239,7 +251,7 @@ fun Hero(ch: ChannelEntity?, name: String, progs: List<GuideProgramme>, now: Lon
         if (cur != null && !cur.fromName && !later && !aired && size != HeaderSize.SMALL) {
             val f = ((now - cur.start).toFloat() / (cur.stop - cur.start)).coerceIn(0f, 1f)
             Box(Modifier.padding(top = 9.dp).size(210.dp, 2.5.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x24FFFFFF))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(Color.White))
+                Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(if (LocalNeonGuide.current) NeonFocus else Color.White))
             }
         }
     }

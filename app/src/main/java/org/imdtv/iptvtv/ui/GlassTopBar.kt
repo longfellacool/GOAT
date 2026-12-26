@@ -57,6 +57,7 @@ fun GlassTopBar(
     showClock: Boolean, showDate: Boolean, pingMs: Int?, tabs: List<Tab>, names: Map<String, String>,
     style: TopMenuStyle, dim: TopMenuDim, openOnHighlight: Boolean, playlist: String?, onHighlightOpen: (Tab) -> Unit = onSelect,
 ) {
+    val neon = org.imdtv.iptvtv.ui.live.LocalNeonGuide.current
     val shade = if (dim == TopMenuDim.STRONG) .6f else .35f
     Box(
         modifier.fillMaxWidth().drawWithCache {
@@ -88,12 +89,12 @@ fun GlassTopBar(
             tabs.forEach { t ->
                 FocusBox(onClick = { onSelect(t) }, onFocused = { focusedTab = t },
                     modifier = (if (t == selected && selectedFocus != null) Modifier.focusRequester(selectedFocus) else Modifier)) { f ->
-                    val fg = when { f -> Color.Black; t == selected -> Color.White; else -> LocalTheme.current.colors.muted }
+                    val fg = when { f -> Color.Black; neon && t == selected -> org.imdtv.iptvtv.ui.live.NeonFocus; t == selected -> Color.White; else -> LocalTheme.current.colors.muted }
                     val name = names[t.name] ?: stringResource(t.labelRes)
                     val iconOnly = style == TopMenuStyle.ICON || (style == TopMenuStyle.ICON_NAME && (t == Tab.SEARCH || t == Tab.SETTINGS))
                     Row(
                         Modifier.clip(RoundedCornerShape(15.dp))
-                            .background(when { f -> Color.White; t == selected -> Color(0x1FFFFFFF); else -> Color.Transparent })
+                            .background(when { f && neon -> org.imdtv.iptvtv.ui.live.NeonFocus; f -> Color.White; t == selected -> Color(0x1FFFFFFF); else -> Color.Transparent })
                             .padding(horizontal = if (iconOnly) 9.dp else 13.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

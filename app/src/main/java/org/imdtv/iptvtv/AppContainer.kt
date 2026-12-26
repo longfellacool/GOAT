@@ -57,7 +57,7 @@ class AppContainer(context: Context) {
             prefs = appContext.getSharedPreferences("auto_library", Context.MODE_PRIVATE))
     }
     val prefs: DataStore<Preferences> by lazy {
-        PreferenceDataStoreFactory.create(migrations = listOf(org.imdtv.iptvtv.data.settings.GoatDefaultsMigration)) {
+        PreferenceDataStoreFactory.create(migrations = listOf(org.imdtv.iptvtv.data.settings.GoatDefaultsMigration, org.imdtv.iptvtv.data.settings.GoatNeonMigration)) {
             appContext.preferencesDataStoreFile("settings")
         }
     }

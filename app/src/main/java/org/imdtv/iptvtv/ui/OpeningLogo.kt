@@ -109,11 +109,11 @@ private fun OpeningLogo(opening: Opening) {
 
 internal fun DrawScope.drawGoatOpening(logo: ImageBitmap?, frame: OpeningFrame) {
     val center = Offset(size.width * .5f, size.height * .46f)
-    drawRect(Color(0xFF090A0D))
+    drawRect(Color(0xFF03051A))
     val radius = maxOf(size.width * .60f, size.height * .70f, 1f)
     drawRect(Brush.radialGradient(
-        colors = listOf(Color(0xFF594224).copy(alpha = .39f * frame.glow),
-            Color(0xFF2A2116).copy(alpha = .17f * frame.glow), Color.Transparent),
+        colors = listOf(Color(0xFF174FE0).copy(alpha = .39f * frame.glow),
+            Color(0xFF0A1E63).copy(alpha = .17f * frame.glow), Color.Transparent),
         center = center, radius = radius,
     ))
     if (logo == null || frame.reveal <= 0f) return

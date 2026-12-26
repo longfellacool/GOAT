@@ -16,7 +16,7 @@ class GoatDefaultsTest {
     @Test fun newDefaultsAndFallback() {
         val defaults = AppSettings()
         assertEquals(6, defaults.playlistUpdateHours)
-        assertEquals(ThemeColour.GRAPHITE, defaults.themeColour)
+        assertEquals(ThemeColour.ROYAL_NEON, defaults.themeColour)
         assertEquals(6, defaults.copy(playlistUpdateHours = -1).clamped().playlistUpdateHours)
         assertEquals(12, defaults.epgUpdateIntervalHours)
     }
@@ -28,6 +28,18 @@ class GoatDefaultsTest {
         assertEquals("GRAPHITE", migrated[colour])
         assertEquals("keep", migrated[unrelated])
         assertFalse(GoatDefaultsMigration.shouldMigrate(migrated))
+    }
+
+    @Test fun promotesDefaultGuideOnlyOnce() = runBlocking {
+        val old = preferencesOf(colour to "GRAPHITE", unrelated to "keep")
+        val migrated = GoatNeonMigration.migrate(old)
+        assertEquals("ROYAL_NEON", migrated[colour])
+        assertEquals("LOGO", migrated[stringPreferencesKey("guide_display")])
+        assertEquals(true, migrated[androidx.datastore.preferences.core.booleanPreferencesKey("rail_docked")])
+        assertEquals(false, migrated[androidx.datastore.preferences.core.booleanPreferencesKey("preview_fade")])
+        assertEquals("keep", migrated[unrelated])
+        assertFalse(GoatNeonMigration.shouldMigrate(migrated))
+        assertEquals("PURPLE", GoatNeonMigration.migrate(preferencesOf(colour to "PURPLE"))[colour])
     }
 
     @Test fun preservesCustomChoices() = runBlocking {

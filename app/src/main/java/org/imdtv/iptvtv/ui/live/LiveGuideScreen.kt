@@ -48,6 +48,20 @@ import androidx.compose.ui.input.key.type
 
 @Composable
 fun LiveGuideScreen(vm: LiveViewModel, nav: @Composable () -> Unit, onFullScreen: (ChannelEntity) -> Unit, menuFocus: androidx.compose.ui.focus.FocusRequester, pingMs: Int? = null) {
+    val settings = vm.settings.collectAsState().value
+    val theme = LocalTheme.current
+    val neon = settings.theme == org.imdtv.iptvtv.data.settings.ThemeId.CELESTIAL_GLASS &&
+        settings.themeColour == org.imdtv.iptvtv.data.settings.ThemeColour.ROYAL_NEON
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalNeonGuide provides neon,
+        LocalTheme provides if (neon) theme.copy(colors = neonColors(theme.colors)) else theme,
+    ) {
+        LiveGuideContent(vm, nav, onFullScreen, menuFocus, pingMs)
+    }
+}
+
+@Composable
+private fun LiveGuideContent(vm: LiveViewModel, nav: @Composable () -> Unit, onFullScreen: (ChannelEntity) -> Unit, menuFocus: androidx.compose.ui.focus.FocusRequester, pingMs: Int?) {
     val state = rememberGuideState(vm)
     androidx.compose.runtime.LaunchedEffect(vm.openRail) { if (vm.openRail) { vm.openRail = false; state.railOpen = true } }
     val rail by vm.rail.collectAsState()
@@ -77,7 +91,9 @@ fun LiveGuideScreen(vm: LiveViewModel, nav: @Composable () -> Unit, onFullScreen
         onDrawBehind { drawImage(img) }
     }) {
         Preview(vm, visible = state.previewing, screen = screen,
-            edge = if (boxed) PreviewEdge.RIM else PreviewEdge.FADE, // rounded like the rest of the glass themes
+            edge = if (boxed) PreviewEdge.RIM else PreviewEdge.FADE,
+            liveTop = if (LocalNeonGuide.current && boxed) 10.dp else 62.dp,
+            liveEnd = if (LocalNeonGuide.current && boxed) 10.dp else 45.dp, // rounded like the rest of the glass themes
             // Boxed: a smaller framed preview clear of the description panel; top and height match the hero panel,
             // so the nav pill never overlaps it. Fade: full corner preview, shrunk with the header.
             modifier = Modifier.align(Alignment.TopEnd).then(
@@ -120,7 +136,7 @@ fun LiveGuideScreen(vm: LiveViewModel, nav: @Composable () -> Unit, onFullScreen
 
         // Glass and Liquid: the grid runs off the right edge and stops 12dp above the bottom, so the last row's border shows; GuideGrid splits it into 5–9 whole rows.
         // #187: docked, the list takes ~290dp, so a 1½-hour window (scrolling an hour on) keeps the highlighted programme on screen.
-        val grid = (if (backdrop != null) LIQUID_GRID else GLASS_GRID).copy(gap = if (rows > 5) 2.dp else 4.dp).let { if (docked) it.copy(windowMin = 90) else it }
+        val grid = (if (backdrop != null) LIQUID_GRID else if (LocalNeonGuide.current) NEON_GRID else GLASS_GRID).copy(gap = if (rows > 5) 2.dp else 4.dp).let { if (docked) it.copy(windowMin = 90) else it }
         GuideGrid(vm, state, grid, onFullScreen, onLeftAtStart = { state.railOpen = true }, rows = rows,
             modifier = Modifier.backOpensRail(vm, state).padding(start = gridStart, top = gridTop, bottom = 12.dp).fillMaxSize().glass(blur = false).padding(inset)) // no backdrop patch on the grid: the performance gate (ledger)
         if (docked) CategoryRail(vm, state, menuFocus, Modifier.padding(start = 24.dp, top = gridTop - 18.dp, bottom = 12.dp), docked = true)

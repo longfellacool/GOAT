@@ -33,6 +33,7 @@ enum class ThemeColour(val label: String, @StringRes val labelRes: Int, val glas
     GREEN("Green", R.string.set_a_colour_green, listOf(0xFF0A3318, 0xFF1A6E35, 0xFF2F9752), listOf(0xFF2FBF71, 0xFF0F9AB5)),
     RED("Red", R.string.set_a_colour_red, listOf(0xFF420A12, 0xFF8C1A2A, 0xFFB43544), listOf(0xFFF0563C, 0xFFB03CF0)),
     GRAPHITE("Graphite", R.string.set_a_colour_graphite, listOf(0xFF12151C, 0xFF29303B, 0xFF444E5E), listOf(0xFF5A6478, 0xFF262B38)),
+    ROYAL_NEON("Royal Blue Neon", R.string.set_a_colour_royal_neon, listOf(0xFF12151C, 0xFF29303B, 0xFF444E5E), listOf(0xFF5A6478, 0xFF262B38)),
     /** #92: the colours typed in [AppSettings.customColours]; any left empty keep the theme's own. */
     CUSTOM("Custom", R.string.set_a_colour_custom, listOf(0xFF0A1753, 0xFF1A39A6, 0xFF3459CA), listOf(0xFF0FB5BA, 0xFF7A3CF0)),
 }
@@ -217,7 +218,7 @@ data class AppSettings(
     val removeNameSymbols: Boolean = false,
     /** #216: channel names in all capitals shown capitalised ("Sky Movies Action"); initials stay. */
     val capitaliseNames: Boolean = false,
-    val themeColour: ThemeColour = ThemeColour.GRAPHITE,
+    val themeColour: ThemeColour = ThemeColour.ROYAL_NEON,
     /** Celestial Glass / Liquid Glass: near-black versions of the theme colour. */
     val themeDark: Boolean = false,
     /** The clock at the top of the screen. */
@@ -275,7 +276,7 @@ data class AppSettings(
     val playlistInPlayer: Boolean = false,
     val playlistInGuide: Boolean = false,
     /** #101: Celestial Glass / Liquid Glass keep the category list on the left of the guide (off by default). */
-    val railDocked: Boolean = false,
+    val railDocked: Boolean = true,
     /** The menu (top bar or TV Friend's side menu) fades out until focus moves onto it, like an auto-hiding taskbar. */
     val autoHideMenu: Boolean = false,
     /** #146: moving onto a category in the list shows its channels in the guide straight away, without OK. */
@@ -351,7 +352,7 @@ data class AppSettings(
     val vodTitleSize: TitleSize = TitleSize.LARGE,
     val epgTextSize: EpgTextSize = EpgTextSize.MEDIUM,
     val logoSize: LogoSize = LogoSize.MEDIUM,
-    val guideDisplay: GuideChannelDisplay = GuideChannelDisplay.NAME,
+    val guideDisplay: GuideChannelDisplay = GuideChannelDisplay.LOGO,
     val vodSort: VodSort = VodSort.PLAYLIST,
     /** Parental controls (App behaviour); [parentalPin] and [parentalWord] are hashes (Pin.hash), never the PIN itself. */
     val parentalOn: Boolean = false,
@@ -366,7 +367,7 @@ data class AppSettings(
     /** Playback › Catch-up: off hides every catch-up control, even on channels that have it. */
     val catchUpOn: Boolean = true,
     val headerSize: HeaderSize = HeaderSize.LARGE,
-    val previewFade: Boolean = true,
+    val previewFade: Boolean = false,
     /** Other themes' [look]s by theme name, so a glass theme's colour/header/rows don't carry to another theme. */
     val themeLooks: Map<String, String> = emptyMap(),
     /** Open-source guide files (URLs) turned off in EPG sources: kept in the list, never imported or matched. */
