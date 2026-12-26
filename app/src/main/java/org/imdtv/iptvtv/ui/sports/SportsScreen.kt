@@ -224,8 +224,7 @@ internal fun GameCard(g: Game, favTeams: Set<String>, modifier: Modifier = Modif
 
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-fun SportsScreen(vm: SportsViewModel, live: LiveViewModel, nav: @Composable () -> Unit, onFull: (ChannelEntity) -> Unit, onMatch: (Game) -> Unit,
-                 /** Celestial Q: the picture plays in its left column, so the pane keeps the score card. */ colPreview: Boolean = false) {
+fun SportsScreen(vm: SportsViewModel, live: LiveViewModel, nav: @Composable () -> Unit, onFull: (ChannelEntity) -> Unit, onMatch: (Game) -> Unit) {
     val s by vm.settings.collectAsState()
     val page by vm.page.collectAsState()
     val sport = vm.sport(s)
@@ -262,7 +261,7 @@ fun SportsScreen(vm: SportsViewModel, live: LiveViewModel, nav: @Composable () -
         // Back from a page: focus its row of pills (the page's own items have gone).
         LaunchedEffect(page) { if (pillsAfterBack) { pillsAfterBack = false; androidx.compose.runtime.withFrameNanos { }; runCatching { pageFocus.requestFocus() } } }
         when (page) {
-            SportsPage.GAMES -> GamesPage(vm, live, s, vm.gameSports(s), screen, onFull, onMatch, colPreview)
+            SportsPage.GAMES -> GamesPage(vm, live, s, vm.gameSports(s), screen, onFull, onMatch)
             SportsPage.TEAMS -> TeamsPage(vm, s, sport)
             SportsPage.LEAGUES -> LeaguesPage(vm, s, sport)
             SportsPage.STANDINGS -> StandingsPage(vm, s, sport)
@@ -295,7 +294,7 @@ fun SportsSettingsRows(s: AppSettings, update: ((AppSettings) -> AppSettings) ->
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsViewModel, live: LiveViewModel, s: AppSettings, sports: List<Sport>, screen: Size, onFull: (ChannelEntity) -> Unit, onMatch: (Game) -> Unit, colPreview: Boolean) {
+private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsViewModel, live: LiveViewModel, s: AppSettings, sports: List<Sport>, screen: Size, onFull: (ChannelEntity) -> Unit, onMatch: (Game) -> Unit) {
     val offset by vm.dayOffset.collectAsState()
     val fetched = vm.games.collectAsState().value.let { f -> if (s.spoilerFree && f != null) f.copy(value = f.value.map { it.spoilerFree() }) else f }
     val failed by vm.failed.collectAsState()
@@ -309,7 +308,14 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
     LaunchedEffect(sports) { if (Sport.F1 in sports) vm.loadDriverTeams() }
     val driverTeams by vm.driverTeams.collectAsState()
     // Quick-access category rail supplements the existing sport picker and settings.
-    NeonSportRail(s.sports, s.sportsSport, Modifier.padding(start = 24.dp, top = 96.dp, end = 24.dp)) { key ->
+    val leagueArtwork by vm.leagueArtwork.collectAsState()
+    LaunchedEffect(s.sports) { vm.loadLeagueArtwork(Sport.entries.filter { it.key in s.sports }.toSet()) }
+    // A matching league from the current scoreboard is also a valid source, even before artwork metadata loads.
+    val currentArtwork = remember(fetched) { fetched?.value.orEmpty().mapNotNull { game ->
+        game.leagueLogo?.takeIf { game.league.slug == org.imdtv.iptvtv.data.sports.primaryLogoSlugs[game.league.sport] &&
+            it.startsWith("https://a.espncdn.com/") }?.let { game.league.sport to it }
+    }.toMap() }
+    NeonSportRail(s.sports, s.sportsSport, Modifier.padding(start = 24.dp, top = 96.dp, end = 24.dp), leagueArtwork + currentArtwork) { key ->
         vm.update { it.copy(sportsSport = key) }
     }
     // Day strip
@@ -347,9 +353,9 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
     LaunchedEffect(picked, favScroll.maxValue) { if (picked >= 0 && !heroFocused) favScroll.scrollTo((picked * cardStep).toInt()) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // A card held in focus for a moment previews its game if a channel shows it now (no Preview buttons).
-    var dwell by remember { mutableStateOf<Game?>(null) }
+    var dwell by remember(sports, offset) { mutableStateOf<Game?>(null) }
     // Off (Settings › SportsHub › Preview on focus): only the hold-OK menu's Preview changes the preview.
-    LaunchedEffect(dwell) { dwell?.takeIf { s.sportsFocusPreview }?.let { kotlinx.coroutines.delay(250); vm.focusPreview(it, strip) } } // long enough to scroll past a card
+    LaunchedEffect(dwell?.id, s.sportsFocusPreview, strip) { dwell?.takeIf { s.sportsFocusPreview }?.let { kotlinx.coroutines.delay(250); vm.focusPreview(it, strip) } } // long enough to scroll past a card
 
     // Hold OK on a card: Preview, Stats, and each team in or out of the favourites.
     var menuGame by remember { mutableStateOf<Game?>(null) }
@@ -370,7 +376,8 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
     }
     @Composable fun Card(g: Game, width: androidx.compose.ui.unit.Dp = 206.dp, onFocused: () -> Unit = { dwell = g }) =
         GameCard(g, favTeams, (if (g.id == vm.lastFocusedGame) Modifier.focusRequester(back) else Modifier)
-            .then(if (g.id == cameFrom) Modifier.focusRequester(fromCard) else Modifier).onLongOk { menuGame = g }, vm.day(), width,
+            .then(if (g.id == cameFrom) Modifier.focusRequester(fromCard) else Modifier)
+            .onFocusChanged { if (!it.isFocused && dwell?.id == g.id) dwell = null }.onLongOk { menuGame = g }, vm.day(), width,
             onFocused = { vm.lastFocusedGame = g.id; onFocused() }) {
             // No followed games: OK puts the game in the top card and moves to Watch full screen (Stats beside it; Down comes back).
             vm.preview(g, strip); toPane = g.id; cameFrom = g.id
@@ -388,7 +395,10 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
                 heroes.isEmpty() -> (pane?.game ?: all.firstOrNull { it.state == GameState.IN } ?: all.firstOrNull())?.let { g ->
                     LaunchedEffect(g.id, g.state, g.start) { vm.watchLineups(g) }
                     Hero(g, favTeams, lineups[g.id] == true, pane?.takeIf { it.game.id == g.id }?.tv, Modifier.height(previewH).fillMaxWidth(),
-                        emptyList(), Modifier, onFocused = { heroFocused = it }) { onMatch(g) }
+                        emptyList(), if (heroKey(g) == vm.lastFocusedGame) Modifier.focusRequester(back) else Modifier, onFocused = { on ->
+                            heroFocused = on
+                            if (on) { vm.lastFocusedGame = heroKey(g); dwell = null; if (s.sportsFocusPreview) vm.focusHero(g, strip) }
+                        }) { onMatch(g) }
                 } ?: Text(stringResource(R.string.sports_no_favourites), fontSize = 12.sp, color = colors.muted, modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp))
                 // A favourite team playing fills the box; the followed leagues' other games are further down (scroll).
                 // A plain scrolling column, not a lazy one: everything stays composed, so focus moving back up to a hero
@@ -415,9 +425,15 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
             if (box.size > 1 && heroFocused && favScroll.canScrollForward) Arrow("▾", Modifier.align(Alignment.BottomCenter).offset(y = 9.dp))
         }
         // Preview pane: the channel showing the game, else its score card. OK = full screen.
-        val tv = pane?.tv?.takeIf { it.liveAt(System.currentTimeMillis()) }
-        LaunchedEffect(tv?.ch?.id) { if (tv != null) live.preview(tv.ch, ask = false) else if (!colPreview) live.player.stop() } // Q: the column's picture carries on
-        val fade = s.sportsPreviewFade && LocalGlassBackdrop.current == null // Liquid: framed, like its guide
+        val now by live.now.collectAsState()
+        val tv = pane?.tv?.takeIf { it.liveAt(now) && pane?.game?.state != GameState.POST }
+        val previewingId by live.previewingId.collectAsState()
+        val playingMatch = tv != null && previewingId == tv.ch.id
+        LaunchedEffect(tv?.ch?.id) {
+            if (tv != null) live.preview(tv.ch, ask = false) else live.stopSportsPreview()
+        }
+        val qTheme = LocalTheme.current.id == org.imdtv.iptvtv.data.settings.ThemeId.CELESTIAL_Q
+        val fade = s.sportsPreviewFade && LocalGlassBackdrop.current == null && !qTheme // Q has a separate background
         val multiFocus = remember { FocusRequester() }
         LaunchedEffect(toPane, pane?.game?.id) { if (toPane != null && pane?.game?.id == toPane) { toPane = null; runCatching { paneFocus.requestFocus() } } }
         FocusBox(onClick = { tv?.let { onFull(it.ch) } ?: pane?.game?.let(onMatch) },
@@ -426,12 +442,14 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
                 // Unhandled (card scrolled away): the usual Down.
                 .onPreviewKeyEvent { e -> e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown && cameFrom != null && runCatching { fromCard.requestFocus() }.isSuccess }) { f ->
             Box(Modifier.fillMaxSize()) {
-                if (tv != null && !colPreview) {
-                    Preview(live, visible = true, screen = screen, edge = if (fade) PreviewEdge.NONE else PreviewEdge.RIM, modifier = Modifier.fillMaxSize())
+                if (playingMatch) {
+                    Preview(live, visible = true, screen = screen, edge = if (fade || qTheme) PreviewEdge.NONE else PreviewEdge.RIM,
+                        liveTop = 6.dp, liveEnd = 6.dp, modifier = Modifier.fillMaxSize())
                     if (fade) PanelFade(screen)
                 } else pane?.game?.let { ScoreCard(it, Modifier.fillMaxSize()) }
                 val line = when {
-                    tv != null -> stringResource(R.string.sports_watch_full) // the channel's name meant little here (user, 2026-11-25)
+                    playingMatch -> stringResource(R.string.sports_watch_full)
+                    tv != null -> stringResource(R.string.sports_preview) // confirmed guide match, waiting for playback
                     pane?.looked == true && pane?.tv != null -> stringResource(R.string.sports_on_channel_at, pane!!.tv!!.ch.name, clockTime(pane!!.tv!!.p.start))
                     pane?.looked == true -> stringResource(R.string.sports_watch_unconfirmed)
                     else -> null

@@ -64,6 +64,12 @@ private val RADIO = Regex("""\bradio\b|\btalk\s?sport\b""", RegexOption.IGNORE_C
 /** Sound only, and its commentary runs ahead of every TV picture: offered for a game after the TV channels. */
 internal fun isRadio(name: String) = RADIO.containsMatchIn(name)
 
+/** Prefer an on-air matched TV channel over an upcoming one; never autoplay unconfirmed or radio feeds. */
+internal fun bestGuidePreview(matches: List<OnTv>, now: Long): OnTv? {
+    val confirmed = matches.filter { it.evidence == WatchEvidence.GUIDE && !isRadio(it.ch.name) }
+    return confirmed.firstOrNull { it.liveAt(now) } ?: confirmed.firstOrNull()
+}
+
 /** The preview pane: a game, and the channel playing it (null = the score card). */
 data class Pane(val game: Game, val tv: OnTv?, val looked: Boolean)
 
@@ -96,6 +102,13 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     var paneManual by androidx.compose.runtime.mutableStateOf(false)
         private set
     private var shownKey: Pair<List<Sport>, Int>? = null
+    private var previewRevision = 0L
+    private var selectionJob: kotlinx.coroutines.Job? = null
+
+    val leagueArtwork = MutableStateFlow<Map<Sport, String>>(emptyMap())
+    suspend fun loadLeagueArtwork(enabled: Set<Sport>) {
+        leagueArtwork.value = leagueArtwork.value + espn.primaryLeagueArtwork(enabled)
+    }
 
     fun sport(s: AppSettings = settings.value): Sport =
         Sport.entries.find { it.key == s.sportsSport && it.key in s.sports } ?: Sport.entries.firstOrNull { it.key in s.sports } ?: Sport.FOOTBALL
@@ -141,7 +154,10 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     /** Polls while the caller (the screen's LaunchedEffect) is alive: every 60 s with a live game, else at the next kick-off or 15 min. */
     suspend fun poll(sports: List<Sport>, offset: Int, strip: List<String>) {
         // Same sport and day as last time (back from a match page or full screen): keep what's shown, refresh in place.
-        if (shownKey != sports to offset) { games.value = null; failed.value = false; paneManual = false; pane.value = null }
+        if (shownKey != sports to offset) {
+            previewRevision++; selectionJob?.cancel()
+            games.value = null; failed.value = false; paneManual = false; pane.value = null
+        }
         // SportsHub opened again: a favourite team's game comes first, not the last game browsed.
         else if (!returning && heroes(games.value?.value.orEmpty()).isNotEmpty()) paneManual = false
         shownKey = sports to offset
@@ -186,6 +202,9 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Favourite team's game first; the first favourite whose programme is on now plays, else the first favourite's score card. */
     private suspend fun autoPane(strip: List<String>) {
+        val revision = previewRevision
+        val key = shownKey
+        fun stillCurrent() = revision == previewRevision && key == shownKey
         val s = settings.value
         val favs = favouritesFirst(games.value?.value.orEmpty(), s.sportsTeams, s.sportsLeagues, s.sportsTeamResults).first
         val shown = pane.value
@@ -193,7 +212,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             // Keep the picked game, but recheck its guide when the scores refresh (a channel may have switched programmes).
             val g = games.value?.value?.find { it.id == shown.game.id } ?: shown.game
             val tv = onTv(g, strip)
-            if (pane.value?.game?.id == g.id && paneManual) pane.value = Pane(g, tv, true)
+            if (stillCurrent() && pane.value?.game?.id == g.id && paneManual) pane.value = Pane(g, tv, true)
             return
         }
         val now = System.currentTimeMillis()
@@ -203,16 +222,15 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         val live = favs.filter { it.state == GameState.IN || it.state == GameState.PRE && it.start - now < 15 * 60_000 }
         for (g in live) {
             val tv = onTv(g, strip)
-            if (tv != null && tv.liveAt(now)) { pane.value = Pane(g, tv, true); return }
+            if (!stillCurrent() || paneManual) return
+            if (tv != null && tv.liveAt(System.currentTimeMillis())) { pane.value = Pane(g, tv, true); return }
         }
-        pane.value = favs.firstOrNull()?.let { Pane(it, null, false) }
+        if (stillCurrent() && !paneManual) pane.value = favs.firstOrNull()?.let { Pane(it, null, false) }
     }
 
     /** Preview button: that game in the pane (playing if a channel shows it now). */
     fun preview(g: Game, strip: List<String>) {
-        paneManual = true
-        pane.value = Pane(g, null, false)
-        viewModelScope.launch { onTv(g, strip).let { if (pane.value?.game?.id == g.id) pane.value = Pane(g, it, true) } }
+        selectPreview(g, strip, force = true)
     }
 
     private data class WatchKey(val provider: Long, val league: String, val id: String, val start: Long, val state: GameState,
@@ -223,7 +241,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     private val watchGuide = GuideRepository(c.db)
 
     /** The automatic preview must never open an unconfirmed category, broadcaster or event-name guess. */
-    suspend fun onTv(g: Game, strip: List<String>): OnTv? = whereToWatch(g, strip).firstOrNull { it.evidence == WatchEvidence.GUIDE && !isRadio(it.ch.name) }
+    suspend fun onTv(g: Game, strip: List<String>): OnTv? = bestGuidePreview(whereToWatch(g, strip), System.currentTimeMillis())
 
     private inline fun <T> searchOrEmpty(block: () -> List<T>): List<T> =
         try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
@@ -336,21 +354,23 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         return@withContext (specific + if (hasFixture) emptyList() else ordered.filter { it.tv.evidence == WatchEvidence.CATEGORY }.take(12)).map { it.tv }
     }
 
-    /** The favourite team's card focused: its game in the preview (playing if on now, else its score card). */
-    fun focusHero(g: Game, strip: List<String>) {
-        paneManual = false
-        if (pane.value?.game?.id == g.id) return
-        pane.value = Pane(g, null, false)
-        viewModelScope.launch { onTv(g, strip).let { if (pane.value?.game?.id == g.id) pane.value = Pane(g, it, true) } }
-    }
+    /** Keep the highlighted game selected, including a favourite, until another game takes focus. */
+    fun focusHero(g: Game, strip: List<String>) = selectPreview(g, strip)
 
-    /** A card held in focus: its score card in the preview at once, then its channel if one shows it now. */
-    fun focusPreview(g: Game, strip: List<String>) {
+    fun focusPreview(g: Game, strip: List<String>) = selectPreview(g, strip)
+
+    private fun selectPreview(g: Game, strip: List<String>, force: Boolean = false) {
+        val previous = pane.value
+        // Taking focus must invalidate an older autoplay lookup even if the same game is already visible.
         paneManual = true
-        if (pane.value?.game?.id == g.id) return
+        val revision = ++previewRevision
+        selectionJob?.cancel()
+        if (!force && previous?.game?.id == g.id && previous.looked && previous.tv?.liveAt(System.currentTimeMillis()) == true) return
         pane.value = Pane(g, null, false)
-        // Not the caller's: moving from the card up to the box must not stop the lookup.
-        viewModelScope.launch { onTv(g, strip).let { if (pane.value?.game?.id == g.id) pane.value = Pane(g, it, true) } }
+        selectionJob = viewModelScope.launch {
+            val tv = onTv(g, strip)
+            if (previewRevision == revision && pane.value?.game?.id == g.id) pane.value = Pane(g, tv, true)
+        }
     }
 
     /** Top card's game: whether ESPN has its lineups yet. */
