@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import org.imdtv.iptvtv.R
 import org.imdtv.iptvtv.data.sports.Sport
+import org.imdtv.iptvtv.data.sports.smallLogo
+import coil.compose.SubcomposeAsyncImage
+import androidx.compose.ui.layout.ContentScale
 import org.imdtv.iptvtv.ui.FocusBox
 
 /** A stable quick-access order; all enabled sports remain reachable, including less common ones. */
@@ -82,7 +85,7 @@ internal fun Modifier.neonSurface(accent: Color, focused: Boolean, selected: Boo
 }
 
 @Composable
-internal fun NeonSportRail(enabled: Set<String>, current: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
+internal fun NeonSportRail(enabled: Set<String>, current: String, modifier: Modifier = Modifier, leagueArtwork: Map<Sport, String> = emptyMap(), onSelect: (String) -> Unit) {
     val options = neonSportOrder(enabled)
     val initialIndex = options.indexOfFirst { (it?.key ?: ALL_SPORTS) == current }.coerceAtLeast(0)
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (initialIndex - 4).coerceAtLeast(0))
@@ -106,7 +109,11 @@ internal fun NeonSportRail(enabled: Set<String>, current: String, modifier: Modi
             FocusBox({ onSelect(key) }, Modifier.size(88.dp, 62.dp).semantics { selected = isSelected; contentDescription = accessibilityLabel }) { f ->
                 Column(Modifier.matchParentSize().neonSurface(accent, f, isSelected).padding(4.dp),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    SportGlyph(sport, accent)
+                    val logo = sport?.let(leagueArtwork::get)
+                    if (logo == null) SportGlyph(sport, accent)
+                    else SubcomposeAsyncImage(model = smallLogo(logo, 144), contentDescription = null,
+                        modifier = Modifier.size(34.dp), contentScale = ContentScale.Fit,
+                        loading = { SportGlyph(sport, accent) }, error = { SportGlyph(sport, accent) })
                     Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(2.dp))

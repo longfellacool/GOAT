@@ -136,12 +136,12 @@ fun Modifier.qBackground(): Modifier = background(Brush.linearGradient(LocalThem
 
 /** Pages without a preview of their own (Movies, Series, Recordings, Search, SportsHub): the column beside [content]. */
 @Composable
-fun QFrame(nav: QNav, live: LiveViewModel, content: @Composable () -> Unit) {
+fun QFrame(nav: QNav, live: LiveViewModel, showColumnPreview: Boolean = true, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().qBackground()) {
         val cats = remember(nav.menuFocus) { QCategories(nav.menuFocus) }
         Box(Modifier.padding(start = QCOL)) { androidx.compose.runtime.CompositionLocalProvider(LocalQCategories provides cats) { content() } }
         LaunchedEffect(live.qOpenVodRail) { if (live.qOpenVodRail) { live.qOpenVodRail = false; cats.openRail = true } }
-        QColumn(nav, live, preview = { m -> Preview(live, visible = live.previewingId.collectAsState().value != null, screen = Size.Zero, edge = PreviewEdge.NONE, liveTop = 6.dp, liveEnd = 6.dp, modifier = m) },
+        QColumn(nav, live, preview = { m -> if (showColumnPreview) Preview(live, visible = live.previewingId.collectAsState().value != null, screen = Size.Zero, edge = PreviewEdge.NONE, liveTop = 6.dp, liveEnd = 6.dp, modifier = m) },
             categories = cats.content, heading = cats.heading, onHeading = { cats.onClose() })
     }
 }

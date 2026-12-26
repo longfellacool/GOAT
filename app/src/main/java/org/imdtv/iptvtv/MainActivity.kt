@@ -431,7 +431,7 @@ class MainActivity : ComponentActivity() {
                             else -> org.imdtv.iptvtv.recording.RecordingsScreen(nav, app::playRecording)
                         }
                         // SportsHub (#26): one Glass layout for every theme for now; full size where the theme has no top nav.
-                        Screen.Sports -> org.imdtv.iptvtv.ui.sports.SportsScreen(sportsVm, live, nav, { ch -> sportsVm.returning = true; full(ch) }, { g -> sportsVm.returning = true; app.openMatch(g) }, colPreview = qSide)
+                        Screen.Sports -> org.imdtv.iptvtv.ui.sports.SportsScreen(sportsVm, live, nav, { ch -> sportsVm.returning = true; full(ch) }, { g -> sportsVm.returning = true; app.openMatch(g) })
                         is Screen.SportsMatch -> org.imdtv.iptvtv.ui.sports.MatchScreen(sportsVm, live, top.game, full, onFind = { searchVm.query.value = ""; app.openSearch() })
                         is Screen.Detail -> VodDetailScreen(vod, top.item, onPlay = { url, title, episode, startMs ->
                             // Network shares (smb://) need the app's own player.
@@ -450,7 +450,7 @@ class MainActivity : ComponentActivity() {
                     if (themeId == ThemeId.XCUBE_180 && (top == Screen.Live || top == Screen.Vod || top == Screen.Search || top == Screen.Recordings || top is Screen.Settings)) {
                         XcubeFrame(if (top is Screen.Settings) Tab.SETTINGS else tab, onBlade = selectTab, cardFocus = menuFocus,
                             onCardFocused = { menuFocused = it }, tabs = org.imdtv.iptvtv.ui.visibleTabs(settings.recordingOn)) { card -> screens(card) }
-                    } else if (qSide) org.imdtv.iptvtv.ui.celestialq.QFrame(qNav, live) { screens(null) }
+                    } else if (qSide) org.imdtv.iptvtv.ui.celestialq.QFrame(qNav, live, showColumnPreview = top != Screen.Sports) { screens(null) }
                     else if (friendSide) Box(Modifier.fillMaxSize().background(LocalTheme.current.colors.bg.first())) {
                         // Menu hidden until used: the page slides left into its space, and back when the menu is used (user, 15 Dec).
                         val friendStart by androidx.compose.animation.core.animateDpAsState(if (settings.autoHideMenu && !menuFocused) org.imdtv.iptvtv.ui.tvfriend.HIDDEN_START else 80.dp, org.imdtv.iptvtv.ui.tvfriend.FRIEND_SLIDE, label = "friendStart")

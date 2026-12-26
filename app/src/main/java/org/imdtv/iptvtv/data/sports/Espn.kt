@@ -788,6 +788,18 @@ internal class RequestLimit(private val max: Int = 8, private val windowMs: Long
     @Synchronized fun refused(now: Long, seconds: Long) { until = maxOf(until, now + seconds * 1000) }
 }
 
+/** Primary league marks for the five branded quick-access sports. Other competitions keep their own marks. */
+internal val primaryLogoSlugs = mapOf(Sport.AMERICAN_FOOTBALL to "nfl", Sport.BASKETBALL to "nba",
+    Sport.BASEBALL to "mlb", Sport.HOCKEY to "nhl", Sport.MMA to "ufc")
+
+/** The scoreboard includes league metadata even on days with no events. Only use its HTTPS league artwork. */
+internal fun parseLeagueArtwork(root: JsonElement, expectedSlug: String): String? {
+    val league = root.a("leagues").firstOrNull { it.s("slug") == expectedSlug }
+        ?: root.a("leagues").singleOrNull()?.takeIf { it.s("slug").isNullOrBlank() }
+        ?: return null
+    return league.a("logos").mapNotNull { it.s("href") }.firstOrNull { it.startsWith("https://a.espncdn.com/") }
+}
+
 class EspnClient(private val http: OkHttpClient, private val json: Json, private val cacheDir: File) {
     /** All sports asks for over 50 leagues at once: too many answers to hold and parse together on a small box. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -830,6 +842,19 @@ class EspnClient(private val http: OkHttpClient, private val json: Json, private
             if (!file.exists()) throw e
             Fetched(json.parseToJsonElement(file.readText()), file.lastModified(), true)
         }
+    }
+
+    /** Fetch league marks independently of the selected date or presence of games, using the existing disk cache. */
+    suspend fun primaryLeagueArtwork(enabled: Set<Sport>): Map<Sport, String> = kotlinx.coroutines.coroutineScope {
+        primaryLogoSlugs.filterKeys { it in enabled }.map { (sport, slug) ->
+            async {
+                try {
+                    val root = get("$site/${sport.path}/$slug/scoreboard", maxAgeMs = 7 * 24 * 3_600_000L).value
+                    parseLeagueArtwork(root, slug)?.let { sport to it }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { null }
+            }
+        }.awaitAll().filterNotNull().toMap()
     }
 
     /** One day's games of [leagues], fetched in parallel; a league that fails (and has no cache) is left out. Null = all failed. */
