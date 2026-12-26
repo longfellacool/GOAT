@@ -42,6 +42,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -99,6 +100,7 @@ internal fun Rail(
     val keys = remember(shownItems, others, expanded, head) { (if (head == 1) listOf(ACTIVE_HEADER_KEY) else emptyList()) + shownItems.map { it.entry.key } + otherPlaylistKeys(others, expanded) }
     val starts = remember(keys) { keys.indices.filter { it == 0 || keys[it].startsWith("p") && it >= head + shownItems.size } }
     // Celestial Q: the list sits in its left column, under the column's own "TV Guide" heading (Sky Q).
+    val neon = LocalNeonGuide.current
     val inColumn = LocalTheme.current.id == org.imdtv.iptvtv.data.settings.ThemeId.CELESTIAL_Q && !docked
     // There hold Right jumps down too (user, 15 Dec: it picked over and over); Left and Right then act on release.
     val both = inColumn && org.imdtv.iptvtv.ui.LocalRailHoldJump.current
@@ -119,7 +121,9 @@ internal fun Rail(
         Modifier.fillMaxHeight().width(if (inColumn) org.imdtv.iptvtv.ui.celestialq.QCOL - 22.dp else 260.dp).railFocusTrap(enterable, trapUp = !inColumn, onUpOut = onUpOut)
             // Docked beside the grid it takes the grid's look (#101): Liquid's plain glass panel, or Glass's cell colour.
             // Celestial Glass and TV Friend: a little darker than the guide, so it reads as the category list.
-            .then(if (inColumn) Modifier else if (docked) { if (LocalTheme.current.id == org.imdtv.iptvtv.data.settings.ThemeId.TV_FRIEND) Modifier.background(RAIL_SHADE, RoundedCornerShape(4.dp)).border(1.dp, Color.White.copy(alpha = .16f), RoundedCornerShape(4.dp)) // the light edge the guide's cells have (user, 15 Dec)
+            .then(if (inColumn) Modifier else if (neon && docked) Modifier
+                .background(Color(0xDA07152F), RoundedCornerShape(5.dp)).neonOutline(NeonFocus, 5.dp)
+                else if (docked) { if (LocalTheme.current.id == org.imdtv.iptvtv.data.settings.ThemeId.TV_FRIEND) Modifier.background(RAIL_SHADE, RoundedCornerShape(4.dp)).border(1.dp, Color.White.copy(alpha = .16f), RoundedCornerShape(4.dp)) // the light edge the guide's cells have (user, 15 Dec)
                 else if (LocalGlassBackdrop.current != null) Modifier.glass(blur = false) else Modifier.background(LocalTheme.current.colors.cellDim, RoundedCornerShape(4.dp)).background(RAIL_SHADE, RoundedCornerShape(4.dp)).border(1.dp, Color.White.copy(alpha = .16f), RoundedCornerShape(4.dp)) } // the guide cells' faint edge
                 else if (LocalGlassBackdrop.current != null) Modifier.glass(RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp))
                 else Modifier.shadow(30.dp).background(LocalTheme.current.colors.panel))
@@ -181,7 +185,9 @@ internal fun Rail(
                 ) { f ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
-                            .background(if (isMoving) Color(0xFFE5A00D) else if (f) LocalTheme.current.colors.focus else Color.Transparent)
+                            .then(if (neon && docked && rc.entry.key == selectedKey && !f && !isMoving)
+                                Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, NeonFocus.copy(alpha = .18f))))
+                                else Modifier.background(if (isMoving) Color(0xFFE5A00D) else if (f) LocalTheme.current.colors.focus else Color.Transparent))
                             .padding(horizontal = 11.dp, vertical = 8.dp),
                     ) {
                         val fg = if (f || isMoving) LocalTheme.current.colors.onFocus else Color.White

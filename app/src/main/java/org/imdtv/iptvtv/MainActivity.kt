@@ -289,6 +289,7 @@ class MainActivity : ComponentActivity() {
                         pingMs = pingMs.takeUnless { tab == Tab.LIVE },
                         tabs = org.imdtv.iptvtv.ui.topMenuTabs(settings.topMenuOrder, settings.topMenuHidden, listOfNotNull(Tab.HOME.takeIf { settings.homeOn }) + org.imdtv.iptvtv.ui.visibleTabs(settings.recordingOn, settings.sportsTab)),
                         names = settings.topMenuNames, style = settings.topMenuStyle, dim = settings.topMenuDim, openOnHighlight = settings.topMenuOpenOnHighlight,
+                        neon = org.imdtv.iptvtv.ui.live.royalNeonEnabled(settings.theme, settings.themeColour),
                         playlist = live.playlistName.collectAsState().value.takeIf { settings.playlistInGuide && tab == Tab.LIVE }, onHighlightOpen = highlightOpen)
                     else if (!qSide) TopNav(tab, onSelect = selectTab, Modifier.onFocusChanged { menuFocused = it.hasFocus }.autoHide(settings.autoHideMenu && !friendSide, menuFocused), menuFocus,
                         // Teletext's guide has the clock in its page header.
@@ -431,8 +432,12 @@ class MainActivity : ComponentActivity() {
                             else -> org.imdtv.iptvtv.recording.RecordingsScreen(nav, app::playRecording)
                         }
                         // SportsHub (#26): one Glass layout for every theme for now; full size where the theme has no top nav.
-                        Screen.Sports -> org.imdtv.iptvtv.ui.sports.SportsScreen(sportsVm, live, nav, { ch -> sportsVm.returning = true; full(ch) }, { g -> sportsVm.returning = true; app.openMatch(g) })
-                        is Screen.SportsMatch -> org.imdtv.iptvtv.ui.sports.MatchScreen(sportsVm, live, top.game, full, onFind = { searchVm.query.value = ""; app.openSearch() })
+                        Screen.Sports -> org.imdtv.iptvtv.ui.live.RoyalNeonSurface(org.imdtv.iptvtv.ui.live.royalNeonEnabled(settings.theme, settings.themeColour)) {
+                            org.imdtv.iptvtv.ui.sports.SportsScreen(sportsVm, live, nav, { ch -> sportsVm.returning = true; full(ch) }, { g -> sportsVm.returning = true; app.openMatch(g) })
+                        }
+                        is Screen.SportsMatch -> org.imdtv.iptvtv.ui.live.RoyalNeonSurface(org.imdtv.iptvtv.ui.live.royalNeonEnabled(settings.theme, settings.themeColour)) {
+                            org.imdtv.iptvtv.ui.sports.MatchScreen(sportsVm, live, top.game, full, onFind = { searchVm.query.value = ""; app.openSearch() })
+                        }
                         is Screen.Detail -> VodDetailScreen(vod, top.item, onPlay = { url, title, episode, startMs ->
                             // Network shares (smb://) need the app's own player.
                             if (settings.externalPlayer && !url.startsWith("smb://")) vod.play(url, top.item, episode, startMs, external = title)

@@ -367,7 +367,7 @@ data class AppSettings(
     /** Playback › Catch-up: off hides every catch-up control, even on channels that have it. */
     val catchUpOn: Boolean = true,
     val headerSize: HeaderSize = HeaderSize.LARGE,
-    val previewFade: Boolean = false,
+    val previewFade: Boolean = true,
     /** Other themes' [look]s by theme name, so a glass theme's colour/header/rows don't carry to another theme. */
     val themeLooks: Map<String, String> = emptyMap(),
     /** Open-source guide files (URLs) turned off in EPG sources: kept in the list, never imported or matched. */

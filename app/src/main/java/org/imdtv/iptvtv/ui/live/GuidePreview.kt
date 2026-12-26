@@ -146,7 +146,7 @@ fun Preview(vm: LiveViewModel, visible: Boolean, screen: Size, modifier: Modifie
                 }
             }
             onDrawBehind { drawImage(corners) }
-        }.border(if (LocalNeonGuide.current) 2.dp else 1.dp, Brush.linearGradient(if (LocalNeonGuide.current) listOf(NeonFocus, NeonRoyal) else listOf(Color(0xB3FFFFFF), Color(0x26FFFFFF))), RoundedCornerShape(16.dp)))
+        }.border(1.dp, Brush.linearGradient(listOf(Color(0xB3FFFFFF), Color(0x26FFFFFF))), RoundedCornerShape(16.dp)))
         if (edge == PreviewEdge.FADE) Box(Modifier.fillMaxSize().drawWithCache {
             if (screen == Size.Zero) return@drawWithCache onDrawBehind {} // not measured yet: it would all be drawn twice
             val (left, bottom) = keptBitmaps(listOfNotNull("fade", colors, size, origin, screen, flatBg)) {

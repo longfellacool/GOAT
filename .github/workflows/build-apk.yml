@@ -2,7 +2,7 @@ name: Build GOAT APK (debug)
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/sports-live-preview, feature/royal-neon-guide]
+    branches: [main, feature/sports-live-preview, feature/royal-neon-guide, feature/neon-fade-chrome]
 permissions:
   contents: read
 concurrency:
