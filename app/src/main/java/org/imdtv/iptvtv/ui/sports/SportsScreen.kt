@@ -199,14 +199,13 @@ internal fun liveFirst(games: List<Game>) = games.sortedWith(compareBy({ when (i
 @Composable
 internal fun GameCard(g: Game, favTeams: Set<String>, modifier: Modifier = Modifier, day: java.time.LocalDate? = null, width: androidx.compose.ui.unit.Dp = 206.dp, onFocused: () -> Unit = {}, onClick: () -> Unit) =
     FocusBox(onClick, modifier, onFocused) { f ->
-        val colors = LocalTheme.current.colors
-        val fg = if (f) colors.onFocus else Color.White
-        Row(Modifier.size(width, 56.dp).clip(RoundedCornerShape(10.dp)).background(if (f) Color.White else colors.cell).padding(horizontal = 9.dp),
+        val fg = Color.White
+        Row(Modifier.size(width, 62.dp).neonSurface(sportAccent(g.league.sport), f).padding(horizontal = 9.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (g.race != null) RaceCardLines(g, fg)
                 else for (side in listOf(g.home, g.away)) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Badge(side.logo, 16.dp)
+                    Badge(side.logo, 20.dp)
                     val fav = teamKey(g.league.sport, side.id) in favTeams
                     // Two innings ("356 & 307/5d") leave no room for the name (#70).
                     Text(if ('&' in side.shortScore) side.abbr else side.short, fontSize = 12.sp, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -214,9 +213,12 @@ internal fun GameCard(g: Game, favTeams: Set<String>, modifier: Modifier = Modif
                     if (g.state != GameState.PRE) Text(side.shortScore, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = fg, maxLines = 1)
                 }
             }
-            Text(status(g, day), fontSize = 10.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                color = when { g.state == GameState.IN -> if (f) Color(0xFFC62828) else colors.accent; f -> colors.onFocus; else -> colors.muted },
-                fontWeight = if (g.state == GameState.IN) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(start = 6.dp).width(44.dp))
+            Column(Modifier.padding(start = 4.dp).width(57.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (g.state == GameState.IN) LiveEventBadge()
+                Text(status(g, day), fontSize = 10.sp, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    color = if (g.state == GameState.IN) Color(0xFFFFB7C3) else Color(0xFFD8E2F1),
+                    fontWeight = if (g.state == GameState.IN) FontWeight.Bold else FontWeight.Normal)
+            }
         }
     }
 
@@ -306,8 +308,12 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
     LaunchedEffect(strip) { vm.warm(strip) }
     LaunchedEffect(sports) { if (Sport.F1 in sports) vm.loadDriverTeams() }
     val driverTeams by vm.driverTeams.collectAsState()
+    // Quick-access category rail supplements the existing sport picker and settings.
+    NeonSportRail(s.sports, s.sportsSport, Modifier.padding(start = 24.dp, top = 96.dp, end = 24.dp)) { key ->
+        vm.update { it.copy(sportsSport = key) }
+    }
     // Day strip
-    Row(Modifier.padding(start = 24.dp, top = 98.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(start = 24.dp, top = 162.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         for (d in 0..4) {
             val label = when (d) {
                 0 -> stringResource(R.string.sports_today); 1 -> stringResource(R.string.sports_tomorrow)
@@ -329,7 +335,7 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
     // The card OK was pressed on (no followed games): Down from Watch full screen returns to it.
     val fromCard = remember { FocusRequester() }
     var cameFrom by remember { mutableStateOf<String?>(null) }
-    val boxH = 212.dp
+    val boxH = 174.dp
     val favScroll = rememberScrollState()
     var heroFocused by remember { mutableStateOf(false) }
     // A game moved onto (or previewed) joins the box under the favourites: Up from its card reaches its Stats, Up again the favourite.
@@ -373,7 +379,7 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
     // Favourites box: the whole width, the preview inside it on the right.
     val previewH = boxH - 20.dp
     val previewW = previewH * 16 / 9
-    Box(Modifier.padding(start = 24.dp, top = 136.dp, end = 24.dp).height(boxH).fillMaxWidth().panel()) {
+    Box(Modifier.padding(start = 24.dp, top = 198.dp, end = 24.dp).height(boxH).fillMaxWidth().panel()) {
         Box(Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = previewW + 20.dp).fillMaxSize()) {
             when {
                 fetched == null && !failed -> Spinner(Modifier.align(Alignment.Center), 20.dp, colors.muted)
@@ -446,12 +452,12 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
     }
 
     // All matches: league sections; only this part scrolls, so the preview stays put.
-    Box(Modifier.padding(start = 24.dp, top = 356.dp, end = 24.dp, bottom = 12.dp).fillMaxSize().panel().padding(horizontal = 12.dp, vertical = 6.dp)) {
+    Box(Modifier.padding(start = 24.dp, top = 380.dp, end = 24.dp, bottom = 12.dp).fillMaxSize().panel().padding(horizontal = 12.dp, vertical = 6.dp)) {
         if (fetched != null && all.isEmpty()) Text(stringResource(R.string.sports_no_games), fontSize = 12.sp,
             color = colors.muted, modifier = Modifier.align(Alignment.Center))
         val sections = remember(all, s.sportsLeagues) { all.groupBy { it.league.sport.key + it.leagueName }.toList().map { (name, games) -> name to liveFirst(games) }
             .sortedBy { it.second.first().league.id !in s.sportsLeagues } }
-        // Each league is exactly 76 dp (16 heading + 4 + 56 cards) and two plus their gap fill the panel, so no row is cut off at the bottom.
+        // Keep each league's cards together and the existing scroll-only-if-needed behavior.
         // Exactly four cards across: with scroll-only-if-needed, moving along shifts by whole cards, none half off the edge.
         androidx.compose.foundation.layout.BoxWithConstraints {
         val cardW = (maxWidth - 6.dp * 3) / 4
@@ -460,8 +466,11 @@ private fun androidx.compose.foundation.layout.BoxScope.GamesPage(vm: SportsView
                 val name = games.first().leagueName
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(16.dp).padding(start = 2.dp)) {
+                        val accent = sportAccent(games.first().league.sport)
+                        Box(Modifier.size(4.dp, 14.dp).clip(RoundedCornerShape(2.dp)).background(accent))
+                        Spacer(Modifier.width(4.dp))
                         Badge(games.first().leagueLogo, 14.dp)
-                        Text((if (games.first().league.id in s.sportsLeagues) "★ " else "") + name, fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp))
+                        Text((if (games.first().league.id in s.sportsLeagues) "★ " else "") + name, fontSize = 11.sp, color = accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
                     }
                     Spacer(Modifier.height(4.dp))
                     Box {
@@ -533,7 +542,7 @@ private fun Hero(g: Game, favTeams: Set<String>, lineupsOut: Boolean, tv: OnTv?,
     val (fav, other) = if (favHome || teamKey(g.league.sport, g.away.id) !in favTeams) g.home to g.away else g.away to g.home
     // The whole card takes focus, so moving onto it scrolls all of it into view; OK = Stats.
     FocusBox(onStats, modifier.then(statsModifier).onFocusChanged { onFocused(it.isFocused) }) { f ->
-    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))) {
+    Box(Modifier.fillMaxSize().neonSurface(sportAccent(g.league.sport), f, radius = 16)) {
         // Badges behind: the favourite's big on the left, the opponent's on the right, both faded into the box.
         // Home badge on the left, away on the right, as the names read; the favourite's is the big, stronger one.
         @Composable fun Behind(side: org.imdtv.iptvtv.data.sports.Side, align: Alignment) {
@@ -544,7 +553,8 @@ private fun Hero(g: Game, favTeams: Set<String>, lineupsOut: Boolean, tv: OnTv?,
         Column(Modifier.align(Alignment.CenterStart).padding(start = 28.dp, end = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Badge(g.leagueLogo, 16.dp)
-                Text(g.leagueName, fontSize = 11.sp, color = colors.muted, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+                Text(g.leagueName, fontSize = 11.sp, color = sportAccent(g.league.sport), maxLines = 1, modifier = Modifier.padding(start = 6.dp).weight(1f, fill = false))
+                if (g.state == GameState.IN) LiveEventBadge(Modifier.padding(start = 8.dp))
             }
             if (g.race != null) {
                 // F1: the Grand Prix and session, the followed teams' drivers (with places once it has run).
