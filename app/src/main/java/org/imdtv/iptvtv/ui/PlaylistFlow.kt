@@ -105,7 +105,7 @@ internal val LOGO_ROOM = 112.dp
 
 /** Where Settings has it. */
 @Composable
-internal fun SetupLogo() = Box(Modifier.fillMaxSize()) { AppLogo(Modifier.align(Alignment.TopEnd).padding(top = 44.dp, end = 48.dp).height(24.dp)) }
+internal fun SetupLogo() = Box(Modifier.fillMaxSize()) { AppLogo(Modifier.align(Alignment.TopEnd).padding(top = 44.dp, end = 48.dp).width(64.dp).height(24.dp)) }
 
 @Composable
 internal fun Heading(title: String, text: String) {

@@ -75,7 +75,7 @@ class SettingsRepositoryTest {
     @Test fun eachThemeKeepsItsOwnLook() {
         val liquid = AppSettings().copy(headerSize = HeaderSize.MEDIUM, themeColour = ThemeColour.TEAL).withTheme(ThemeId.LIQUID_GLASS)
         assertEquals(HeaderSize.LARGE, liquid.headerSize) // Celestial's Medium doesn't carry over
-        assertEquals(ThemeColour.GRAPHITE, liquid.themeColour)
+        assertEquals(ThemeColour.ROYAL_NEON, liquid.themeColour)
         val back = liquid.copy(guideRows = 8).withTheme(ThemeId.CELESTIAL_GLASS)
         assertEquals(HeaderSize.MEDIUM, back.headerSize)
         assertEquals(ThemeColour.TEAL, back.themeColour)
@@ -115,7 +115,7 @@ class SettingsRepositoryTest {
         repo.update { it.copy(themeColour = ThemeColour.TEAL) }
         assertEquals(ThemeColour.TEAL, repo.settings.first().themeColour)
         prefs.edit { it[stringPreferencesKey("theme_colour")] = "nonsense" }
-        assertEquals(ThemeColour.GRAPHITE, repo.settings.first().themeColour)
+        assertEquals(ThemeColour.ROYAL_NEON, repo.settings.first().themeColour)
     }
 
     @Test fun outOfRangeValuesAreClamped() = runTest {

@@ -2,7 +2,7 @@ name: Build GOAT APK (debug)
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/sports-live-preview]
+    branches: [main, feature/sports-live-preview, feature/royal-neon-guide]
 permissions:
   contents: read
 concurrency:
@@ -25,8 +25,8 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           log-accepted-android-sdk-licenses: 'false'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Run sports regression tests before building APK
-        run: chmod +x gradlew && ./gradlew testDebugUnitTest --tests 'org.imdtv.iptvtv.ui.sports.*' --tests 'org.imdtv.iptvtv.data.sports.*' --stacktrace
+      - name: Run sports, guide, branding, and settings regression tests before building APK
+        run: chmod +x gradlew && ./gradlew testDebugUnitTest --tests 'org.imdtv.iptvtv.ui.sports.*' --tests 'org.imdtv.iptvtv.data.sports.*' --tests 'org.imdtv.iptvtv.ui.live.*' --tests 'org.imdtv.iptvtv.data.settings.GoatDefaultsTest' --tests 'org.imdtv.iptvtv.data.settings.SettingsRepositoryTest' --tests 'org.imdtv.iptvtv.ui.theme.ThemesTest' --tests 'org.imdtv.iptvtv.ui.OpeningLogoTest' --tests 'org.imdtv.iptvtv.ui.SetupLogoTest' --stacktrace
       - run: ./gradlew assembleDebug --stacktrace
       - name: Verify debug APK
         run: |

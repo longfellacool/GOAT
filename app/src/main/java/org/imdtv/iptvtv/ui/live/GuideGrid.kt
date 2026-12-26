@@ -1,6 +1,9 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package org.imdtv.iptvtv.ui.live
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.composed
 import org.imdtv.iptvtv.ui.onSwipe
@@ -88,6 +91,7 @@ data class GridStyle(
     val sky: Boolean = false,
     /** Set by [forGuide]: scales the guide's fonts to the row height; [lines] is the max lines for names and titles. */
     val textScale: Float = 1f, val lines: Int = 1,
+    val neon: Boolean = false,
 ) {
     fun sp(size: Float) = (size * textScale).sp
 }
@@ -133,6 +137,8 @@ val GLASS_GRID = GridStyle(32.dp, 195.dp, 5.9.dp, 150, 4.dp, FontWeight.Medium, 
 
 /** Liquid Glass: the Glass grid inside one glass panel; the focused programme is a brighter tint (spec §6A.6). */
 // Like Glass, the panel runs off the right edge.
+val NEON_GRID = GLASS_GRID.copy(focusedProgramme = Color(0xFF12414F), neon = true, font = FontWeight.SemiBold)
+
 val LIQUID_GRID = GLASS_GRID.copy(focusedProgramme = Color(0x59FFFFFF), dpPerMin = 5.75.dp)
 
 /** Xcube 180 (spec §6A.7): flat rows with thin light dividers, pale-green focus, ~6 rows × 1½ hours. */
@@ -350,7 +356,7 @@ fun GuideGrid(
             }
             val nowMin = (now - windowStart) / 60_000
             if (nowMin in 0..style.windowMin && !style.sky) { // Sky Q draws no now line
-                Box(Modifier.offset(x = style.channelCol + style.dpPerMin * nowMin.toInt()).width(1.dp).fillMaxHeight().background(Color(0xB3FFFFFF)))
+                Box(Modifier.offset(x = style.channelCol + style.dpPerMin * nowMin.toInt()).width(if (style.neon) 2.dp else 1.dp).fillMaxHeight().background(if (style.neon) NeonFocus else Color(0xB3FFFFFF)))
             }
         }
     } }
@@ -429,6 +435,7 @@ private fun GuideRow(
     onTapAt: ((Long) -> Unit)? = null,
 ) {
     val colors = LocalTheme.current.colors
+    val neonAccent = remember(name) { neonChannelAccent(name) }
     Row(Modifier.height(style.rowHeight).then(if (style.rowDividers) Modifier.drawBehind {
         drawRect(Color(0x40FFFFFF), Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
     } else Modifier)) {
@@ -437,14 +444,18 @@ private fun GuideRow(
             // No logo for this channel: the name, as with the setting off.
             val logo = logos?.takeIf { org.imdtv.iptvtv.data.logos.shownLogos(ch, it).isNotEmpty() }
             // A logo keeps the dark cell and gets a focus-coloured border: white logos vanished on the light fill (#23).
-            val fill = f && logo == null && !style.sky
+            val fill = f && logo == null && !style.sky && !style.neon
+            val glow = if (style.neon) animateFloatAsState(if (f) .68f else .30f, tween(160), label = "channel glow").value else 0f
             Row(
                 Modifier.fillMaxSize()
                     // A bordered logo row stays its size: grown, its border's left edge was clipped by the column.
                     .graphicsLayer { val s = if (fill && !style.boxed) 1.03f else 1f; scaleX = s; scaleY = s }
                     .then(if (fill && !style.boxed) Modifier.shadow(14.dp, RoundedCornerShape(5.dp), ambientColor = Color(0xFFA0BEFF), spotColor = Color(0xFFA0BEFF)) else Modifier)
-                    .background(if (moving) Color(0xFFE5A00D) else if (fill) colors.focus else colors.cell, if (style.boxed) BOX else PILL)
-                    .then(if (f && style.sky) Modifier.background(Color(0x40FFFFFF)) else if (f && !fill) Modifier.border(1.5.dp, colors.focus, if (style.boxed) BOX else PILL) else Modifier)
+                    .then(if (style.neon && !moving) Modifier
+                        .background(Brush.verticalGradient(listOf(NeonNavy, neonAccent.copy(alpha = glow))), PILL)
+                        .border(if (f) 2.dp else 1.dp, if (f) NeonFocus else neonAccent.copy(alpha = .85f), PILL)
+                        else Modifier.background(if (moving) Color(0xFFE5A00D) else if (fill) colors.focus else colors.cell, if (style.boxed) BOX else PILL))
+                    .then(if (f && style.sky) Modifier.background(Color(0x40FFFFFF)) else if (f && !fill && !style.neon) Modifier.border(1.5.dp, colors.focus, if (style.boxed) BOX else PILL) else Modifier)
                     .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -466,7 +477,7 @@ private fun GuideRow(
                     if (!style.numberFirst) number?.let { Text("  $it", fontSize = style.sp(12f), color = fg.copy(alpha = .85f)) }
                 } else if (logo != null) {
                     if (style.numberFirst) number?.let { Text("$it  ", fontSize = style.sp(14f) * org.imdtv.iptvtv.ui.LocalTitleScale.current, fontWeight = style.font, color = fg) }
-                    Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 3.dp), contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 3.dp), contentAlignment = if (style.neon) Alignment.Center else Alignment.CenterStart) {
                         org.imdtv.iptvtv.ui.ChannelLogo(ch, logo, Modifier.fillMaxSize(), fallback = nameText)
                     }
                     if (ch.hasCatchUp) CatchUpClock(fg, Modifier.padding(start = 6.dp))
@@ -517,10 +528,10 @@ private fun GuideRow(
                     // Flat cells: rounded with a small gap (Glass, Liquid) or touching (Xcube).
                     focusedNow -> Modifier.width(style.dpPerMin * span.lengthMin - if (style.roundedCells) 2.dp else 0.dp)
                         .background(style.focusedProgramme, if (style.roundedCells) CELL else RectangleShape)
-                        .border(1.dp, FOCUS_BORDER, if (style.roundedCells) CELL else RectangleShape)
+                        .border(if (style.neon) 2.dp else 1.dp, if (style.neon) NeonFocus else FOCUS_BORDER, if (style.roundedCells) CELL else RectangleShape)
                     // Glass/Liquid: the theme's cell colour plus a faint edge, so boxes stay distinct on the lighter right of the background.
                     style.roundedCells -> Modifier.width(style.dpPerMin * span.lengthMin - 2.dp)
-                        .background(colors.cellDim.copy(alpha = if (past) .19f else .35f), CELL)
+                        .background(colors.cellDim.copy(alpha = if (style.neon) { if (past) .55f else .92f } else if (past) .19f else .35f), CELL)
                         .border(1.dp, Color.White.copy(alpha = if (past) .08f else .16f), CELL)
                     else -> Modifier.width(style.dpPerMin * span.lengthMin)
                         .background(colors.cellDim.copy(alpha = if (past) .19f else .35f), RectangleShape)
@@ -534,6 +545,7 @@ private fun GuideRow(
                         // Separator (flat) or ◀ ▶ overflow marks (boxed), drawn in the same pass: no extra nodes.
                         .drawBehind {
                             if (!style.boxed && !style.roundedCells && p.stop <= end && size.width > 1.dp.toPx()) drawRect(SEPARATOR, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
+                            if (style.neon && size.width > 12.dp.toPx()) drawRect(neonAccent.copy(alpha = if (past) .45f else .95f), Offset(4.dp.toPx(), 4.dp.toPx()), Size(2.dp.toPx(), (size.height - 8.dp.toPx()).coerceAtLeast(0f)))
                             val a = 4.dp.toPx(); val mid = size.height / 2
                             val mark = if (focusedNow) style.focusedProgrammeText else Color.White
                             if (runsBefore) drawPath(Path().apply { moveTo(1f, mid); lineTo(1f + a, mid - a); lineTo(1f + a, mid + a); close() }, mark)
@@ -543,8 +555,16 @@ private fun GuideRow(
                         },
                     contentAlignment = Alignment.CenterStart,
                 ) {
+                    if (style.neon && style.rowHeight >= 36.dp && style.lines == 1 && style.dpPerMin * span.lengthMin >= 108.dp && !p.fromName) {
+                        Column(Modifier.padding(horizontal = 10.dp)) {
+                            Text(p.title, fontSize = style.sp(12.5f) * org.imdtv.iptvtv.ui.LocalTitleScale.current, fontWeight = if (focusedNow) FontWeight.SemiBold else FontWeight.Normal,
+                                color = Color.White.copy(alpha = if (past && !focusedNow) .55f else 1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${clockTime(p.start)} – ${clockTime(p.stop)}", fontSize = style.sp(10f), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
                     Text(p.title, fontSize = style.sp(12.5f) * org.imdtv.iptvtv.ui.LocalTitleScale.current, fontWeight = if (focusedNow) FontWeight.SemiBold else FontWeight.Normal,
                         color = (if (focusedNow) style.focusedProgrammeText else Color.White).copy(alpha = if (past && !focusedNow) .55f else 1f), maxLines = style.lines, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
+                    }
                 }
             }
         }
