@@ -92,8 +92,17 @@ class StremioAuth(private val http: OkHttpClient, private val json: Json, privat
     suspend fun addon(url: String): StremioAddon = StremioAddon.of(url, http.json(json, Request.Builder().url(url).header("Accept", "application/json").build()))
         .also { if (it.id.isEmpty()) throw StremioException(0, "not an add-on") }
 
+    private suspend fun accountEntries(authKey: String): List<JsonElement> =
+        call(post("addonCollectionGet", "type" to "AddonCollectionGet", "authKey" to authKey, "update" to true)).arr("addons")
+
+    /** Import only a configured Pengu manifest from the authenticated account, never other add-ons. */
+    suspend fun accountPenguManifest(authKey: String): String? {
+        require(authKey.isNotBlank() && addonUrls(authKey) == null) { "Stremio account required" }
+        return accountEntries(authKey).firstNotNullOfOrNull { a -> a.str("transportUrl")?.let(::penguAddonManifest) }
+    }
+
     private suspend fun account(authKey: String): List<StremioAddon> =
-        call(post("addonCollectionGet", "type" to "AddonCollectionGet", "authKey" to authKey, "update" to true)).arr("addons").mapNotNull { a ->
+        accountEntries(authKey).mapNotNull { a ->
             val url = a.str("transportUrl") ?: return@mapNotNull null
             StremioAddon.of(url, (a as JsonObject)["manifest"] ?: return@mapNotNull null)
         }

@@ -20,7 +20,6 @@ import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.imdtv.iptvtv.R
 import org.imdtv.iptvtv.data.source.qrAddonManifest
-import org.imdtv.iptvtv.data.source.penguAddonManifest
 import org.imdtv.iptvtv.data.support.PhoneField
 import org.imdtv.iptvtv.ui.MenuFrame
 import org.imdtv.iptvtv.ui.MenuItem
@@ -41,27 +40,6 @@ internal fun StremioAddonQrRow(
         open = false
         onAdd(url)
     }
-}
-
-/** A preset with user-supplied credentials, never a compiled-in manifest URL. */
-@Composable
-internal fun PenguPresetRows(onAdd: (String) -> Unit) {
-    var invalid by remember { mutableStateOf(false) }
-    EditRow(stringResource(R.string.goat_pengu_install), stringResource(R.string.goat_pengu_install_expl),
-        null, "", keyboard = androidx.compose.ui.text.input.KeyboardType.Password, secret = true,
-        saveLabel = stringResource(R.string.goat_addon_qr_add)) { typed ->
-        val url = penguAddonManifest(typed)
-        invalid = url == null
-        if (url != null) onAdd(url)
-    }
-    if (invalid) Text(stringResource(R.string.goat_pengu_invalid), fontSize = 14.sp, color = Color.White,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp))
-    StremioAddonQrRow(
-        titleRes = R.string.goat_pengu_qr,
-        explanationRes = R.string.goat_pengu_install_expl,
-        invalidRes = R.string.goat_pengu_invalid,
-        validate = ::penguAddonManifest,
-    ) { url -> invalid = false; onAdd(url) }
 }
 
 @Composable

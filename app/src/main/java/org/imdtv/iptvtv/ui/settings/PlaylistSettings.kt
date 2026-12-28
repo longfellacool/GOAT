@@ -106,7 +106,7 @@ fun PlaylistPage(
                 SettingRow(stringResource(R.string.goat_catalog_presets), stringResource(R.string.goat_catalog_presets_expl), null) {
                     vm.addStremioAddonUrls(id, org.imdtv.iptvtv.data.source.GOAT_CATALOG_PRESETS)
                 }
-                PenguPresetRows { url -> vm.addStremioAddonUrls(id, listOf(url)) }
+                PenguAccountPresetRow { url -> vm.addStremioAddonUrls(id, listOf(url)) }
                 EditRow(stringResource(R.string.set_b_stremio_addon_another), "", null, "https://", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri) { typed ->
                     org.imdtv.iptvtv.data.source.addonManifest(typed)?.let { url -> vm.addStremioAddonUrls(id, listOf(url)) }
                 }

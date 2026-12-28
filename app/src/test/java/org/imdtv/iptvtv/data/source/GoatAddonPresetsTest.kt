@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 
 class GoatAddonPresetsTest {
     @Test fun publicPresetsHaveNoPrivateAddonCredential() {
@@ -30,4 +35,28 @@ class GoatAddonPresetsTest {
             "$sample#fragment", "$sample?token=example",
         ).forEach { assertNull(penguAddonManifest(it)) }
     }
+    @Test fun importsOnlyConfiguredPenguFromAccountCollection() = runTest {
+        val sample = "https://pengu.uk/%7B%22auth_token%22%3A%22example-only%22%7D/manifest.json"
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"result":{"addons":[
+                {"transportUrl":"https://other.example/manifest.json"},
+                {"transportUrl":"https://pengu.uk/manifest.json"},
+                {"transportUrl":"${sample.replace("pengu.uk", "pengu.uk.example.org")}"},
+                {"transportUrl":"$sample"}
+            ]}}"""))
+            val auth = StremioAuth(OkHttpClient(), Json, server.url("/").toString().trimEnd('/'))
+            assertEquals(sample, auth.accountPenguManifest("test-account-key"))
+            val request = server.takeRequest()
+            assertEquals("/api/addonCollectionGet", request.path)
+            assertTrue(request.body.readUtf8().contains("test-account-key"))
+            server.enqueue(MockResponse().setBody("""{"result":{"addons":[{"transportUrl":"https://pengu.uk/manifest.json"}]}}"""))
+            assertNull(auth.accountPenguManifest("test-account-key"))
+        }
+    }
+
+    @Test fun urlBasedAddonsAreNotAccountCredentials() = runTest {
+        val auth = StremioAuth(OkHttpClient(), Json)
+        assertTrue(runCatching { auth.accountPenguManifest(STREMIO_ADDONS + CINEMETA) }.isFailure)
+    }
+
 }
