@@ -417,6 +417,10 @@
     <string name="goat_catalog_unavailable">One or more catalog add-ons did not respond. Retry the presets or continue with the available add-ons.</string>
     <string name="goat_addons_already_added">These add-ons are already included.</string>
     <string name="set_b_web_page">The server sent a web page instead of the playlist. Check the address. If the same login works on another device, this network may be blocking the server.</string>
+    <string name="goat_pengu_install">Install Pengu</string>
+    <string name="goat_pengu_install_expl">Use your personal Pengu manifest link. Your access token is not bundled with GOAT.</string>
+    <string name="goat_pengu_qr">Install Pengu by QR code</string>
+    <string name="goat_pengu_invalid">Enter your full configured HTTPS Pengu manifest link. Close and scan a new code if needed.</string>
     <string name="goat_addon_qr">Add add-on by QR code</string>
     <string name="goat_addon_qr_expl">Send a manifest link from your phone</string>
     <string name="goat_addon_qr_instructions">Connect your phone and TV to the same trusted Wi-Fi. Scan the QR code, paste your HTTPS manifest link and send it to the TV. This code expires in five minutes.</string>

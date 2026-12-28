@@ -182,6 +182,17 @@ fun qrAddonManifest(typed: String): String? {
         it.fragment == null && it.encodedPath.endsWith("/manifest.json") }?.toString()
 }
 
+/** Pengu's configured manifest is private: accept it only at the expected HTTPS origin. */
+fun penguAddonManifest(typed: String): String? {
+    val url = qrAddonManifest(typed)?.toHttpUrlOrNull() ?: return null
+    if (url.host != "pengu.uk" || url.port != 443 || url.query != null ||
+        url.pathSegments.size != 2 || url.pathSegments.last() != "manifest.json") return null
+    val config = runCatching { Json.parseToJsonElement(url.pathSegments.first()) as? JsonObject }.getOrNull() ?: return null
+    val token = (config["auth_token"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return null
+    if (token.isBlank() || token.any { it.isWhitespace() || it.isISOControl() }) return null
+    return url.toString()
+}
+
 data class StremioLink(val code: String, val url: String)
 
 data class StremioCatalog(val key: String, val type: String, val id: String, val name: String, val kind: Kind)
