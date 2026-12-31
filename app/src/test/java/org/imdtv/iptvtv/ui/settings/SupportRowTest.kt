@@ -11,8 +11,13 @@ class SupportRowTest {
     }
 
     @Test fun siteLabelIsTheSiteUrlWithoutSchemeOrSlash() {
-        assertEquals("majorleeevil.github.io/imd-tv", SITE_LABEL)
+        assertEquals("github.com/longfellacool/GOAT", SITE_LABEL)
         assertEquals("https://$SITE_LABEL/", SITE_URL)
+    }
+
+    @Test fun contactWebsiteIsGoatPublicSite() {
+        assertEquals("goat-tv-vhxp.onrender.com", CONTACT_WEBSITE_LABEL)
+        assertEquals("https://$CONTACT_WEBSITE_LABEL/", CONTACT_WEBSITE_URL)
     }
 
     @Test fun websiteLabelIsTheWebsiteUrlWithoutSchemeOrSlash() {

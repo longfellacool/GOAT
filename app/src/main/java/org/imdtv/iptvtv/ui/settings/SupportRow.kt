@@ -58,7 +58,10 @@ const val WEBSITE_LABEL = "imd-tv.com"
 const val WEBSITE_URL = "https://$WEBSITE_LABEL/"
 const val SITE_LABEL = "github.com/longfellacool/GOAT"
 const val SITE_URL = "https://$SITE_LABEL/"
+// Retained for the existing diagnostic log instructions, not the About contact row.
 const val CONTACT_EMAIL = "support@imd-tv.com"
+const val CONTACT_WEBSITE_LABEL = "goat-tv-vhxp.onrender.com"
+const val CONTACT_WEBSITE_URL = "https://$CONTACT_WEBSITE_LABEL/"
 
 /** Settings › About: version, website, source, licence, contact, and the quiet Support GOAT entry. */
 @Composable
@@ -69,9 +72,9 @@ fun AboutRows(first: Modifier) {
     SettingsHeading(R.string.app_name)
     VersionRow(Modifier)
     QrRow(stringResource(R.string.set_b_website), stringResource(R.string.set_b_website_expl), WEBSITE_LABEL, R.drawable.website_qr, WEBSITE_LABEL)
-    QrRow(stringResource(R.string.set_b_source), stringResource(R.string.set_b_source_expl), SITE_LABEL, R.drawable.site_qr, SITE_LABEL)
+    QrRow(stringResource(R.string.set_b_source), stringResource(R.string.set_b_source_expl), SITE_LABEL, null, SITE_LABEL, url = SITE_URL)
     SettingRow(stringResource(R.string.set_b_licence), stringResource(R.string.set_b_licence_expl), "GPL-3.0") {}
-    SettingRow(stringResource(R.string.set_b_contact), stringResource(R.string.set_b_contact_expl), CONTACT_EMAIL) {}
+    QrRow(stringResource(R.string.set_b_contact), stringResource(R.string.set_b_contact_expl), CONTACT_WEBSITE_LABEL, null, CONTACT_WEBSITE_LABEL, url = CONTACT_WEBSITE_URL)
     SendLogsRow()
 }
 
@@ -100,13 +103,13 @@ private fun VersionRow(first: Modifier) {
 
 /** A row whose OK shows a QR code for [label] (a TV has no browser) with the address written out. Never prompts. */
 @Composable
-private fun QrRow(title: String, explanation: String, value: String?, qr: Int, label: String, modifier: Modifier = Modifier) {
+private fun QrRow(title: String, explanation: String, value: String?, qr: Int?, label: String, modifier: Modifier = Modifier, url: String? = null) {
     var open by remember { mutableStateOf(false) }
     SettingRow(title, explanation, value, modifier) { open = true }
     if (open) MenuFrame(title, onDismiss = { open = false }) { first ->
         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
             // The QR is drawn at 1 px per module: scale without smoothing or phones can't read it.
-            Image(if (label == SITE_LABEL) remember(label) { qrImage(SITE_URL) } else ImageBitmap.imageResource(qr), contentDescription = stringResource(R.string.set_b_qr_for, label), filterQuality = FilterQuality.None,
+            Image(if (url != null) remember(url) { qrImage(url) } else ImageBitmap.imageResource(requireNotNull(qr)), contentDescription = stringResource(R.string.set_b_qr_for, label), filterQuality = FilterQuality.None,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White).padding(12.dp).size(200.dp))
         }
         Text(stringResource(R.string.set_b_scan_visit, label), fontSize = 15.sp, color = Color.White, textAlign = TextAlign.Center,

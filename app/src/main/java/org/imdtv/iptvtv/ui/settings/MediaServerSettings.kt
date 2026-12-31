@@ -438,14 +438,12 @@ private fun ServerFlowRows(flow: ServerAddFlow, top: FocusRequester, addTitle: S
             }
             if (flow is StremioAddFlow) {
                 StremioAddonQrRow { url -> scope.launch { withFrameNanos { }; stay { flow.connect(url) } } }
-                PenguAccountPresetRow { url -> scope.launch { withFrameNanos { }; stay { flow.connect(url) } } }
             }
         }
         is ServerStep.Addons -> {
             val stremio = flow as StremioAddFlow
             StremioAddonQrRow { url -> scope.launch { withFrameNanos { }; stay { stremio.connect(url) } } }
             SettingRow(stringResource(R.string.goat_catalog_presets), stringResource(R.string.goat_catalog_presets_expl), null) { stay { stremio.loadGoatPresets() } }
-            PenguAccountPresetRow { url -> scope.launch { withFrameNanos { }; stay { stremio.connect(url) } } }
             EditRow(stringResource(R.string.set_b_stremio_addon_another), "", null, stremio.addressStart, saveLabel = stringResource(R.string.set_b_jf_connect)) { typed ->
                 scope.launch { withFrameNanos { }; stay { stremio.connect(typed) } }
             }

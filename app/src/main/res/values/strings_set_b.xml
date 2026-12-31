@@ -411,7 +411,7 @@
     <string name="set_b_stremio_addon_another">Add Another Add-On</string>
     <string name="set_b_stremio_addons_done">Continue</string>
     <string name="goat_addons_title">GOAT TV add-ons</string>
-    <string name="goat_addons_expl">Cinemeta and Netflix catalog presets, Pengu from Stremio, plus add-ons by URL or QR code</string>
+    <string name="goat_addons_expl">Cinemeta and Netflix catalog presets, plus add-ons by URL or QR code</string>
     <string name="goat_catalog_presets">Add GOAT catalog presets</string>
     <string name="goat_catalog_presets_expl">Load Cinemeta and the configured streaming catalog</string>
     <string name="goat_catalog_unavailable">One or more catalog add-ons did not respond. Retry the presets or continue with the available add-ons.</string>
